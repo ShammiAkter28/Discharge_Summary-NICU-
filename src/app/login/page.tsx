@@ -72,9 +72,9 @@ export default function LoginPage() {
           <div className="w-14 h-14 bg-white/10 backdrop-blur-md rounded-2xl mx-auto flex items-center justify-center border border-white/20 mb-3 shadow-inner">
             <Activity className="w-7 h-7 text-sky-200" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight">INPATIENT EMR SYSTEM</h1>
+          <h1 className="text-xl font-bold tracking-tight">HMS DISCHARGE SUMMARY (NICU)</h1>
           <p className="text-xs text-sky-100 mt-1 font-medium">
-            Clinical Discharge Summary (NICU) Portal
+            Inpatient EMR Clinical Portal
           </p>
 
           <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/20 text-[11px] text-sky-200 border border-white/10">
