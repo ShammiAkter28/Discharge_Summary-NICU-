@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { executeOracleQuery } from "@/lib/oracle";
+import { isDeviceVerified, getUserContacts } from "@/lib/auth-devices";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { username, password } = body;
+    const { username, password, deviceId, forceOtp = false } = body;
 
     if (!username || !password) {
       return NextResponse.json(
@@ -72,23 +73,52 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Create session token payload
+    // 3. First-time active device check
+    // Check if device is trusted via cookie OR memory store
+    const trustedCookieName = `emr_device_trusted_${trimmedUsername}`;
+    const trustedCookieVal = request.cookies.get(trustedCookieName)?.value;
+    const isDeviceKnown =
+      !forceOtp &&
+      deviceId &&
+      (trustedCookieVal === deviceId || isDeviceVerified(trimmedUsername, deviceId));
+
+    // If device is NOT yet verified -> Require OTP verification
+    if (!isDeviceKnown) {
+      const contacts = getUserContacts(trimmedUsername);
+      return NextResponse.json({
+        success: true,
+        requireOtp: true,
+        username: trimmedUsername,
+        message: "New or unverified device detected. Active device OTP verification required.",
+        contacts: {
+          maskedEmail: contacts.maskedEmail,
+          maskedPhone: contacts.maskedPhone,
+        },
+      });
+    }
+
+    // 4. Device is recognized -> Proceed directly with session
     const sessionData = {
       user: userInfo,
       loggedInAt: new Date().toISOString(),
+      verifiedDevice: true,
+      deviceId: deviceId || "known-device",
     };
 
     const sessionToken = Buffer.from(JSON.stringify(sessionData)).toString("base64");
 
     const response = NextResponse.json({
       success: true,
-      message: "Login successful",
+      requireOtp: false,
+      message: "Login successful (Active trusted device recognized)",
       user: userInfo,
     });
 
-    const isLocalhost = request.headers.get("host")?.includes("localhost") || request.nextUrl.hostname === "localhost";
+    const isLocalhost =
+      request.headers.get("host")?.includes("localhost") ||
+      request.nextUrl.hostname === "localhost";
 
-    // Set HTTP-only cookie (only require secure if not on localhost)
+    // Set HTTP-only cookie
     response.cookies.set({
       name: "emr_session",
       value: sessionToken,
