@@ -20,6 +20,8 @@ import {
   RotateCcw,
   Laptop,
   Sparkles,
+  Heart,
+  Image as ImageIcon,
 } from "lucide-react";
 
 type LoginStep = "credentials" | "select-method" | "enter-otp" | "success";
@@ -39,6 +41,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Background baby theme selector (cute swaddled baby images)
+  const [babyThemeIdx, setBabyThemeIdx] = useState<number>(0);
+  const babyBackgrounds = [
+    "/images/nicu-baby-bg.jpg",
+    "/images/nicu-baby-bg-2.jpg",
+  ];
 
   // Device & OTP states
   const [step, setStep] = useState<LoginStep>("credentials");
@@ -230,28 +239,73 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans">
-      {/* Background Glows */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
+    <div
+      className="min-h-screen flex flex-col justify-center items-center p-4 relative overflow-hidden font-sans bg-cover bg-center bg-no-repeat transition-all duration-700"
+      style={{
+        backgroundImage: `url('${babyBackgrounds[babyThemeIdx]}')`,
+      }}
+    >
+      {/* Adorable Baby Care Atmospheric Soft Gradient Overlay */}
+      <div className="absolute inset-0 bg-gradient-to-tr from-sky-950/85 via-slate-900/60 to-rose-950/65 backdrop-blur-[1.5px]" />
 
-      {/* Login Card */}
-      <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden relative z-10 transition-all duration-300">
-        {/* Card Header */}
-        <div className="bg-gradient-to-r from-sky-700 via-sky-600 to-teal-600 p-7 text-white text-center relative">
-          <div className="w-13 h-13 w-12 h-12 bg-white/10 backdrop-blur-md rounded-2xl mx-auto flex items-center justify-center border border-white/20 mb-2.5 shadow-inner">
-            <Activity className="w-6 h-6 text-sky-200" />
+      {/* Floating Gentle Pediatric Glows */}
+      <div className="absolute top-1/6 left-1/5 w-80 h-80 bg-rose-400/20 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-1/5 right-1/4 w-96 h-96 bg-sky-400/25 rounded-full blur-3xl pointer-events-none" />
+
+      {/* Floating Adorable Decorative Badges (Visible on larger screens) */}
+      <div className="hidden lg:flex absolute top-8 left-8 items-center gap-3 px-4 py-2 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-white shadow-xl animate-in fade-in slide-in-from-top-4 duration-500">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-rose-400 to-sky-400 flex items-center justify-center text-lg shadow-inner">
+          👶
+        </div>
+        <div>
+          <div className="text-xs font-bold flex items-center gap-1.5">
+            <span>NICU Patient Discharge Portal</span>
+            <span className="text-[10px] bg-emerald-400/30 text-emerald-200 px-1.5 py-0.5 rounded-full font-medium">
+              Ready for Home
+            </span>
           </div>
-          <h1 className="text-xl font-bold tracking-tight">HMS DISCHARGE SUMMARY (NICU)</h1>
-          <p className="text-xs text-sky-100 mt-1 font-medium">
-            Inpatient EMR Clinical Portal
+          <div className="text-[11px] text-sky-100/80">
+            Celebrating our healthy, growing little miracles 🍼
+          </div>
+        </div>
+      </div>
+
+      <div className="hidden lg:flex absolute bottom-8 right-8 items-center gap-3 px-4 py-2 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 text-white shadow-xl animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-teal-400 flex items-center justify-center text-lg shadow-inner">
+          💖
+        </div>
+        <div>
+          <div className="text-xs font-bold">Metropolitan Hospital & Research</div>
+          <div className="text-[11px] text-sky-100/80">
+            Neonatal & Pediatric Intensive Care (NICU/PICU)
+          </div>
+        </div>
+      </div>
+
+      {/* Login Card / Modal */}
+      <div className="w-full max-w-md bg-white/95 backdrop-blur-xl rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.35)] border border-white/60 overflow-hidden relative z-10 transition-all duration-300">
+        {/* Card Header with Adorable Warm Pediatric Gradient */}
+        <div className="bg-gradient-to-r from-sky-600 via-sky-500 to-rose-400 p-7 text-white text-center relative overflow-hidden">
+          {/* Subtle Heart / Sparkle Accents */}
+          <div className="absolute top-3 right-4 text-white/20 text-xl select-none">✨</div>
+          <div className="absolute bottom-2 left-4 text-white/20 text-lg select-none">🍼</div>
+
+          <div className="w-13 h-13 w-12 h-12 bg-white/20 backdrop-blur-md rounded-2xl mx-auto flex items-center justify-center border border-white/30 mb-2.5 shadow-md">
+            <span className="text-2xl select-none">👶</span>
+          </div>
+
+          <h1 className="text-xl font-extrabold tracking-tight drop-shadow-sm">
+            HMS DISCHARGE SUMMARY (NICU)
+          </h1>
+          <p className="text-xs text-sky-50 mt-1 font-medium flex items-center justify-center gap-1">
+            <span>Patient Discharge & Neonatal Care Portal</span>
           </p>
 
-          <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/20 text-[11px] text-sky-200 border border-white/10">
-            <Database className="w-3 h-3 text-emerald-400" />
-            <span>Oracle 12c Authentication</span>
-            <span className="text-slate-400">•</span>
-            <ShieldCheck className="w-3 h-3 text-sky-300" />
+          <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/25 text-[11px] text-sky-100 border border-white/20 backdrop-blur-sm">
+            <Database className="w-3 h-3 text-emerald-300" />
+            <span>Oracle 12c Connected</span>
+            <span className="text-white/40">•</span>
+            <ShieldCheck className="w-3 h-3 text-rose-200" />
             <span>2FA Device Guard</span>
           </div>
         </div>
@@ -290,7 +344,7 @@ export default function LoginPage() {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="Enter username (e.g. admin)"
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
+                      className="w-full pl-10 pr-4 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
                     />
                   </div>
                 </div>
@@ -308,7 +362,7 @@ export default function LoginPage() {
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter password"
-                      className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
+                      className="w-full pl-10 pr-10 py-2.5 bg-slate-50/80 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-transparent transition-all"
                     />
                     <button
                       type="button"
@@ -320,13 +374,13 @@ export default function LoginPage() {
                   </div>
                 </div>
 
-                {/* Submit Button */}
+                {/* Submit Button with User Requested "Sign In" Label */}
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full mt-2 py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-teal-600 hover:from-sky-500 hover:to-teal-500 active:opacity-90 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/25 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  <span>{loading ? "Checking Active Device..." : "Sign In to EMR"}</span>
+                  <span>{loading ? "Signing In..." : "Sign In"}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </form>
@@ -336,7 +390,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={fillAdminCredentials}
-                  className="w-full flex items-center justify-between p-3 rounded-xl bg-slate-50 hover:bg-sky-50/70 border border-slate-200 hover:border-sky-200 transition-all text-left group"
+                  className="w-full flex items-center justify-between p-3 rounded-xl bg-sky-50/60 hover:bg-sky-50 border border-sky-100 hover:border-sky-200 transition-all text-left group"
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center">
@@ -352,7 +406,7 @@ export default function LoginPage() {
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-semibold text-sky-600 bg-sky-100/80 px-2 py-1 rounded-md">
+                  <span className="text-[10px] font-semibold text-sky-600 bg-white/90 border border-sky-200/80 px-2 py-1 rounded-md shadow-sm">
                     Click to fill
                   </span>
                 </button>
@@ -363,12 +417,14 @@ export default function LoginPage() {
           {/* STEP 2: SELECT OTP METHOD (EMAIL OR PHONE) */}
           {step === "select-method" && (
             <div className="space-y-4 animate-in fade-in duration-200">
-              <div className="flex items-center gap-2 text-sky-800 bg-sky-50 border border-sky-200/80 p-3 rounded-xl">
-                <Laptop className="w-5 h-5 shrink-0 text-sky-600" />
+              <div className="flex items-center gap-2.5 text-sky-900 bg-sky-50/80 border border-sky-200/80 p-3 rounded-xl">
+                <div className="w-8 h-8 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                  <Laptop className="w-4 h-4" />
+                </div>
                 <div className="text-xs">
                   <strong className="block font-semibold">Active Device Verification Required</strong>
                   <span className="text-slate-600 text-[11px]">
-                    This device is not yet verified for <strong>{username}</strong>. Choose an option to receive your One-Time Password (OTP):
+                    First time signing in on this device. Choose where to receive your OTP:
                   </span>
                 </div>
               </div>
@@ -380,8 +436,8 @@ export default function LoginPage() {
                   onClick={() => setSelectedMethod("email")}
                   className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
                     selectedMethod === "email"
-                      ? "border-sky-500 bg-sky-50/60 ring-2 ring-sky-500/20"
-                      : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
+                      ? "border-sky-500 bg-sky-50/70 ring-2 ring-sky-500/20 shadow-sm"
+                      : "border-slate-200 hover:border-slate-300 bg-slate-50/60"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -411,8 +467,8 @@ export default function LoginPage() {
                   onClick={() => setSelectedMethod("phone")}
                   className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-center justify-between ${
                     selectedMethod === "phone"
-                      ? "border-sky-500 bg-sky-50/60 ring-2 ring-sky-500/20"
-                      : "border-slate-200 hover:border-slate-300 bg-slate-50/50"
+                      ? "border-sky-500 bg-sky-50/70 ring-2 ring-sky-500/20 shadow-sm"
+                      : "border-slate-200 hover:border-slate-300 bg-slate-50/60"
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -444,7 +500,7 @@ export default function LoginPage() {
                   type="button"
                   disabled={loading}
                   onClick={() => handleSendOtp(selectedMethod)}
-                  className="w-full py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <span>{loading ? "Dispatching OTP..." : `Send OTP to ${selectedMethod === "email" ? "Email" : "Phone"}`}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -469,7 +525,7 @@ export default function LoginPage() {
           {step === "enter-otp" && (
             <div className="space-y-4 animate-in fade-in duration-200">
               <div className="text-center">
-                <div className="w-11 h-11 bg-sky-100 text-sky-700 rounded-2xl mx-auto flex items-center justify-center mb-2">
+                <div className="w-11 h-11 bg-rose-100 text-rose-700 rounded-2xl mx-auto flex items-center justify-center mb-2 shadow-inner">
                   <KeyRound className="w-5 h-5" />
                 </div>
                 <h2 className="text-sm font-bold text-slate-900">Enter Verification Code</h2>
@@ -541,7 +597,7 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={loading || otpCode.trim().length !== 6}
-                  className="w-full py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                  className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-sky-600 via-sky-500 to-teal-600 hover:from-sky-500 hover:to-teal-500 text-white font-semibold text-xs tracking-wide transition-all shadow-md shadow-sky-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <ShieldCheck className="w-4 h-4" />
                   <span>{loading ? "Verifying OTP..." : "Verify OTP & Activate Device"}</span>
@@ -584,9 +640,18 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* Active Device Simulation / Reset Tooltip (bottom helper) */}
+          {/* Active Device Simulation / Reset Tooltip & Theme Switcher */}
           <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
-            <span>Device ID: <code className="font-mono text-slate-500">{deviceId ? deviceId.slice(0, 14) + "..." : "checking..."}</code></span>
+            <button
+              type="button"
+              onClick={() => setBabyThemeIdx((prev) => (prev + 1) % babyBackgrounds.length)}
+              className="hover:text-sky-600 flex items-center gap-1 text-slate-500 transition-colors"
+              title="Toggle adorable baby photo theme"
+            >
+              <ImageIcon className="w-3 h-3 text-rose-400" />
+              <span>Change Baby Theme</span>
+            </button>
+
             <button
               type="button"
               onClick={handleResetDevice}
@@ -598,9 +663,13 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Footer info */}
-        <div className="px-7 py-3 bg-slate-50/80 border-t border-slate-100 text-center text-[11px] text-slate-400">
-          Metropolitan Hospital NICU / PICU EMR Module
+        {/* Footer info with baby care tagline */}
+        <div className="px-7 py-3 bg-slate-50/90 border-t border-slate-100 text-center text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+          <span>Metropolitan Hospital NICU</span>
+          <span>•</span>
+          <span className="text-rose-500 font-medium flex items-center gap-1">
+            "Caring for our tiniest miracles" <Heart className="w-3 h-3 fill-rose-500 inline" />
+          </span>
         </div>
       </div>
     </div>
