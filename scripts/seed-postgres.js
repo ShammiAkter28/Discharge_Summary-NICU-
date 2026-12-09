@@ -18,10 +18,11 @@ if (fs.existsSync(envPath)) {
 }
 
 const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-if (!connectionString) {
+if (!connectionString || connectionString.includes("ep-xxxx") || connectionString.includes("YOUR_PASSWORD")) {
   console.error(
-    "ERROR: DATABASE_URL is not set in .env.local.\n" +
-      "Set DATABASE_URL to your Neon (https://console.neon.tech) or local PostgreSQL connection string."
+    "ERROR: Real DATABASE_URL is not set in .env.local.\n" +
+      "Copy your actual connection string from https://console.neon.tech -> Connect\n" +
+      "(do not use the 'ep-xxxx.region.aws.neon.tech' example placeholder)."
   );
   process.exit(1);
 }

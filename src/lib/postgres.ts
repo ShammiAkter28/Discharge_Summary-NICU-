@@ -9,7 +9,13 @@ declare global {
  * Returns the configured PostgreSQL connection string (Neon Cloud or Local PostgreSQL).
  */
 export function getPostgresConnectionString(): string | undefined {
-  return process.env.DATABASE_URL || process.env.POSTGRES_URL || undefined;
+  const url = process.env.DATABASE_URL || process.env.POSTGRES_URL || undefined;
+  if (!url) return undefined;
+  // Ignore unedited example placeholders
+  if (url.includes("ep-xxxx") || url.includes("YOUR_PASSWORD")) {
+    return undefined;
+  }
+  return url;
 }
 
 /**
