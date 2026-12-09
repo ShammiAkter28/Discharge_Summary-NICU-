@@ -27,6 +27,9 @@ yarn-error.log*
 .env*.local
 .env
 
+# runtime offline store
+/data/offline-discharge-db.json
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

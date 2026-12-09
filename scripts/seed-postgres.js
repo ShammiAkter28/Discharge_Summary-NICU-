@@ -1,0 +1,244 @@
+const fs = require("fs");
+const path = require("path");
+const { Pool } = require("pg");
+
+// Load .env.local
+const envPath = path.resolve(__dirname, "..", ".env.local");
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq !== -1) {
+      const k = trimmed.substring(0, eq).trim();
+      const v = trimmed.substring(eq + 1).trim().replace(/^["']|["']$/g, "");
+      if (!process.env[k]) process.env[k] = v;
+    }
+  }
+}
+
+const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+if (!connectionString) {
+  console.error(
+    "ERROR: DATABASE_URL is not set in .env.local.\n" +
+      "Set DATABASE_URL to your Neon (https://console.neon.tech) or local PostgreSQL connection string."
+  );
+  process.exit(1);
+}
+
+const isLocal =
+  connectionString.includes("localhost") ||
+  connectionString.includes("127.0.0.1") ||
+  connectionString.includes("sslmode=disable");
+
+const pool = new Pool({
+  connectionString,
+  ssl: isLocal ? false : { rejectUnauthorized: false },
+});
+
+async function seedPostgres() {
+  const client = await pool.connect();
+  try {
+    console.log("1. Applying PostgreSQL schema (scripts/schema-postgres.sql)...");
+    const schemaSql = fs.readFileSync(
+      path.resolve(__dirname, "schema-postgres.sql"),
+      "utf8"
+    );
+    await client.query(schemaSql);
+    console.log("   Schema ready.");
+
+    console.log("2. Seeding default admin user...");
+    await client.query(
+      `INSERT INTO users (user_name, password, full_name, role, email, phone)
+       VALUES ('admin', 'admin', 'System Administrator', 'Administrator', 'shammiakter2885@gmail.com', '+8801712342885')
+       ON CONFLICT (user_name) DO NOTHING`
+    );
+
+    console.log("3. Seeding IP_BED...");
+    const beds = [
+      ["BED-NICU-01", "NICU-L3", "NICU Incubator #01"],
+      ["BED-NICU-02", "NICU-L3", "NICU Incubator #02"],
+      ["BED-NICU-03", "NICU-L3", "NICU Incubator #03 (Level 3)"],
+      ["BED-NICU-04", "NICU-L2", "NICU Cot #04 (Step-down)"],
+      ["BED-PICU-01", "PICU-L1", "PICU Pediatric Bed #01"],
+    ];
+    for (const [bedNo, wardNo, bedName] of beds) {
+      await client.query(
+        `INSERT INTO ip_bed (bed_no, ward_no, bed_name, company_no)
+         VALUES ($1, $2, $3, '1')
+         ON CONFLICT (bed_no) DO UPDATE SET bed_name = EXCLUDED.bed_name, ward_no = EXCLUDED.ward_no`,
+        [bedNo, wardNo, bedName]
+      );
+    }
+
+    console.log("4. Seeding sample NICU patients (081, 082, 083)...");
+    const patients = [
+      {
+        regNo: "REG-2026-0081",
+        admNo: "NICU-2026-081",
+        fullName: "Baby of Shammi Akhter",
+        firstName: "Baby",
+        middleName: "of Shammi",
+        lastName: "Akhter",
+        fname: "Md. Tarek",
+        mname: "Shammi Akhter",
+        dob: "2026-11-01",
+        gender: "F",
+        bloodGroup: "B+",
+        mobile: "+8801711000000",
+        birthWt: 1.45,
+        disWt: 1.82,
+        ageYy: 0,
+        ageMm: 0,
+        ageDd: 16,
+        patAge: "33 Weeks Gestation (16 Days Old)",
+        bedNo: "BED-NICU-03",
+        wardCabin: "NICU Incubator #03 (Level 3)",
+        admDt: "2026-11-01",
+        dcDt: "2026-11-18",
+        doctor: "Prof. Dr. A. K. M. Shamsuddin",
+        diagnosis:
+          "Preterm (33+ weeks) with Very Low Birth Weight (VLBW) + Respiratory Distress Syndrome (RDS) - Resolved + Neonatal Hyperbilirubinemia",
+        summary:
+          "Suspected Neonatal Sepsis (Rule Out, CRP negative, Blood Culture sterile after 72 hrs)",
+        treatment:
+          "Managed with bubble CPAP (PEEP 5 cmH2O) for 48 hours and intensive phototherapy for 72 hours. Full oral feeds (EBM) established with steady weight gain.",
+        investigation:
+          "Hb: 14.2 g/dL, TC: 9,800/cu mm, Platelets: 210,000/cu mm, CRP: 2.1 mg/L, S. Bilirubin: 7.2 mg/dL, Blood Culture: No growth at 72 hours.",
+        advice:
+          "Exclusive Breast Feeding (EBF) or Expressed Breast Milk (EBM) 35-40 ml every 2 hours (12 feeds/day).",
+        referral:
+          "1. Kangaroo Mother Care (KMC) 4-6 hrs daily. 2. Report immediately for danger signs.",
+      },
+      {
+        regNo: "REG-2026-0082",
+        admNo: "NICU-2026-082",
+        fullName: "Baby of Nusrat Jahan",
+        firstName: "Baby",
+        middleName: "of Nusrat",
+        lastName: "Jahan",
+        fname: "Md. Rahim",
+        mname: "Nusrat Jahan",
+        dob: "2026-11-13",
+        gender: "M",
+        bloodGroup: "A+",
+        mobile: "+8801812345678",
+        birthWt: 2.65,
+        disWt: 2.72,
+        ageYy: 0,
+        ageMm: 0,
+        ageDd: 5,
+        patAge: "Term Neonate (5 Days Old)",
+        bedNo: "BED-NICU-01",
+        wardCabin: "NICU Incubator #01",
+        admDt: "2026-11-13",
+        dcDt: "2026-11-18",
+        doctor: "Dr. Farhana Yasmin (MD, Neonatology)",
+        diagnosis:
+          "Transient Tachypnea of the Newborn (TTN) - Resolved + Physiological Neonatal Jaundice",
+        summary: "Early Neonatal Observation (Normal Screening)",
+        treatment:
+          "Supported with low-flow O2 for 18 hours and phototherapy for 24 hours. Maintained good feeding reflexes on room air.",
+        investigation:
+          "Hb: 15.6 g/dL, CRP: 1.4 mg/L, S. Bilirubin: 9.1 mg/dL, Blood Sugar: 78 mg/dL.",
+        advice: "Exclusive Breast Feeding (EBF) on demand every 2 hours.",
+        referral: "Complete BCG immunization within 14 days and monitor umbilical cord hygiene.",
+      },
+      {
+        regNo: "REG-2026-0083",
+        admNo: "NICU-2026-083",
+        fullName: "Baby of Sadia Afrin",
+        firstName: "Baby",
+        middleName: "of Sadia",
+        lastName: "Afrin",
+        fname: "Md. Kabir",
+        mname: "Sadia Afrin",
+        dob: "2026-10-07",
+        gender: "F",
+        bloodGroup: "O+",
+        mobile: "+8801911223344",
+        birthWt: 1.75,
+        disWt: 2.48,
+        ageYy: 0,
+        ageMm: 1,
+        ageDd: 12,
+        patAge: "6 Weeks (42 Days Old)",
+        bedNo: "BED-NICU-04",
+        wardCabin: "NICU Cot #04 (Step-down)",
+        admDt: "2026-10-10",
+        dcDt: "2026-11-18",
+        doctor: "Prof. Dr. A. K. M. Shamsuddin",
+        diagnosis:
+          "Preterm LBW Recovery + Apnea of Prematurity (Resolved) + Retinopathy of Prematurity (ROP) Follow-up",
+        summary: "Anemia of Prematurity - Stable on Oral Iron",
+        treatment:
+          "Graduated from Level 3 NICU to Step-down Cot. Full oral breastfeeding established with steady weight gain.",
+        investigation:
+          "Hb: 11.8 g/dL, Reticulocyte count: 2.8%, Brain USG: Normal, Hearing Screening (OAE): Passed.",
+        advice: "Exclusive Breast Feeding with fortified EBM supplements as advised.",
+        referral: "Schedule 6-week EPI vaccination, ROP ophthalmology visit, and neuro assessment.",
+      },
+    ];
+
+    for (const p of patients) {
+      await client.query(
+        `INSERT INTO op_registration (
+           reg_no, full_name, first_name, middle_name, last_name, fname, mname,
+           dob, gender, blood_group, pat_mobile, birth_weight, age_yy, age_mm, age_dd, company_no
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'1')
+         ON CONFLICT (reg_no) DO UPDATE SET full_name = EXCLUDED.full_name`,
+        [
+          p.regNo, p.fullName, p.firstName, p.middleName, p.lastName, p.fname, p.mname,
+          p.dob, p.gender, p.bloodGroup, p.mobile, p.birthWt, p.ageYy, p.ageMm, p.ageDd,
+        ]
+      );
+
+      await client.query(
+        `INSERT INTO ip_admission (
+           admission_no, reg_no, bed_no, admission_dt, dis_timestamp,
+           primary_doctor, doc_name, full_name, pat_age, gender, ward_cabin, new_born_baby, company_no
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'Y','1')
+         ON CONFLICT (admission_no) DO UPDATE SET doc_name = EXCLUDED.doc_name`,
+        [
+          p.admNo, p.regNo, p.bedNo, p.admDt, p.dcDt,
+          p.doctor, p.doctor, p.fullName, p.patAge, p.gender, p.wardCabin,
+        ]
+      );
+
+      await client.query(
+        `INSERT INTO ip_nicupicudischarge (
+           admission_no, discharge_date, primary_doctor, chief_complaint, hp_treatment,
+           birth_weight, dis_weight, gender, case_summary, investigation, diagnosis,
+           pat_agedescribe, advice, blood_cgroup, referral_note, company_no
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'1')
+         ON CONFLICT (admission_no) DO NOTHING`,
+        [
+          p.admNo, p.dcDt, p.doctor, p.diagnosis, p.treatment,
+          p.birthWt, p.disWt, p.gender, p.summary, p.investigation, p.diagnosis,
+          p.patAge, p.advice, p.bloodGroup, p.referral,
+        ]
+      );
+    }
+
+    console.log("5. Seeding sample discharge medications for NICU-2026-081...");
+    await client.query(
+      `INSERT INTO ip_nicupicudismedicine (
+         admission_no, sl_no, medicine_no, medicine_name, strength, uom, quantity, duration, instructions_en, instructions_bn
+       ) VALUES
+         ('NICU-2026-081', 1, 'MED-1', 'Syrup Zinc Sulphate (20mg/5ml)', '20mg/5ml', 'ml', 1, '14 Days', 'OD (Once Daily) - Give in morning between feeds', 'সকালে খাওয়ার মাঝে খাওয়াবেন'),
+         ('NICU-2026-081', 2, 'MED-2', 'Vitamin D3 Drops (400 IU/drop)', '400 IU', 'drop', 1, '6 Months', 'OD (Once Daily) - Directly into baby mouth before feed', 'খাওয়ানোর আগে সরাসরি মুখে ১ ফোঁটা'),
+         ('NICU-2026-081', 3, 'MED-3', 'Iron Polymaltose Complex Drops', '50mg/ml', 'drop', 1, '3 Months', 'BD (Twice Daily) - Give after feed', 'খাওয়ানোর পর দেবেন')
+       ON CONFLICT (admission_no, sl_no) DO NOTHING`
+    );
+
+    console.log("SUCCESS: PostgreSQL/Neon schema and NICU sample data seeded!");
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}
+
+seedPostgres().catch((err) => {
+  console.error("Failed to seed PostgreSQL/Neon:", err);
+  process.exit(1);
+});

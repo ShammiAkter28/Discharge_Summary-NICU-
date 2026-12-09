@@ -80,7 +80,8 @@ export interface ApiResponse<T = any> {
   success: boolean;
   message?: string;
   data?: T;
-  source?: "oracle" | "mock" | "fallback";
+  source?: "oracle" | "postgres" | "offline" | "mock" | "fallback";
+  providerLabel?: string;
   error?: string;
   rowCount?: number;
 }

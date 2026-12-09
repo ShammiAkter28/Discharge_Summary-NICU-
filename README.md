@@ -71,23 +71,36 @@ nicu-discharge/
 
 ---
 
-## ⚙️ Oracle Database Configuration
+## ⚙️ Database Configuration (Neon Cloud, Offline Local PC, or Oracle 12c)
 
-The database configuration is stored in `.env.local`:
+The application supports **3 database modes automatically** (`DB_PROVIDER=auto`):
 
+1. **Neon Serverless PostgreSQL (`https://console.neon.tech`)** – Ideal for sharing a live project view online (e.g. with Vercel + GitHub).
+   - Create a database at [console.neon.tech](https://console.neon.tech), copy your `DATABASE_URL` into `.env.local`, and run:
+     ```bash
+     npm run seed:pg
+     ```
+2. **Offline Local PostgreSQL (on your PC)** – Works 100% offline with zero internet.
+   - Install PostgreSQL locally, create database `nicu_discharge`, set `DATABASE_URL=postgresql://postgres:yourpass@localhost:5432/nicu_discharge` in `.env.local`, and run `npm run seed:pg`.
+3. **Offline JSON Fallback (Zero-Setup GitHub View)** – If neither Neon/Postgres nor the hospital Oracle LAN (`192.168.0.246`) is reachable, the app automatically switches to **Offline Local Mode** (`data/offline-discharge-db.json`) with preloaded sample patients (`NICU-2026-081`, `NICU-2026-082`, `NICU-2026-083`) so anyone cloning from GitHub can immediately view, search, edit, save, and print!
+
+### Example `.env.local`
 ```env
+DB_PROVIDER=auto
+
+# Option A: Neon Cloud (https://console.neon.tech)
+# DATABASE_URL=postgresql://neondb_owner:PASSWORD@ep-xxxx.aws.neon.tech/neondb?sslmode=require
+
+# Option B: Offline Local PostgreSQL
+# DATABASE_URL=postgresql://postgres:postgres@localhost:5432/nicu_discharge
+
+# Option C: Hospital Oracle 12c LAN
 ORACLE_USER=ATI_REGI
 ORACLE_PASSWORD=ATI_REGI
 ORACLE_HOST=192.168.0.246
 ORACLE_PORT=1521
 ORACLE_SERVICE_NAME=ORCL
 ORACLE_CONNECT_STRING=192.168.0.246:1521/ORCL
-
-# Connection Pool Tuning
-ORACLE_POOL_MIN=1
-ORACLE_POOL_MAX=10
-ORACLE_POOL_INCREMENT=1
-ORACLE_POOL_TIMEOUT=60
 ```
 
 ---

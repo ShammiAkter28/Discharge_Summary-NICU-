@@ -134,6 +134,8 @@ export default function DischargeDashboard() {
   const [loading, setLoading] = useState(false);
   const [searchAdmId, setSearchAdmId] = useState("");
   const [dbStatus, setDbStatus] = useState<"checking" | "online" | "offline">("checking");
+  const [dbProviderLabel, setDbProviderLabel] = useState<string>("Database");
+  const [dbMode, setDbMode] = useState<"oracle" | "postgres" | "offline">("offline");
   const [currentUser, setCurrentUser] = useState<{ username: string; role: string } | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     type: "success" | "error" | "info";
@@ -163,8 +165,11 @@ export default function DischargeDashboard() {
         const healthJson = await healthRes.json();
         if (healthJson.connected) {
           setDbStatus("online");
+          setDbProviderLabel(healthJson.providerLabel || "Database");
+          setDbMode(healthJson.mode || "offline");
         } else {
           setDbStatus("offline");
+          setDbProviderLabel(healthJson.providerLabel || "Disconnected");
         }
 
         const authJson = await authRes.json();
@@ -445,12 +450,12 @@ export default function DischargeDashboard() {
           <div className="hidden md:flex items-center gap-2 text-xs bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-700">
             <span className="flex items-center gap-1.5 font-medium">
               <Database className="w-3.5 h-3.5 text-sky-400" />
-              <span>Oracle 12c:</span>
+              <span>{dbProviderLabel}:</span>
             </span>
             {dbStatus === "online" ? (
               <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                Connected (7 Tables Active)
+                {dbMode === "offline" ? "Local Offline Storage Active" : "Connected (7 Tables Active)"}
               </span>
             ) : dbStatus === "offline" ? (
               <span className="inline-flex items-center gap-1 text-rose-400 font-semibold">
@@ -517,7 +522,7 @@ export default function DischargeDashboard() {
               className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-md shadow-sky-600/20 disabled:opacity-50 transition-all"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{loading ? "Saving..." : "Save to Oracle"}</span>
+              <span>{loading ? "Saving..." : "Save Record"}</span>
             </button>
 
             <button
@@ -1328,7 +1333,13 @@ export default function DischargeDashboard() {
                 className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-sky-600/30 flex items-center gap-2"
               >
                 <Save className="w-4 h-4" />
-                <span>{loading ? "Saving to Oracle DB..." : "Commit All 7 Tables to Oracle"}</span>
+                <span>
+                  {loading
+                    ? "Saving Record..."
+                    : dbMode === "offline"
+                    ? "Save Discharge Summary (Offline)"
+                    : `Save All 7 Tables (${dbProviderLabel})`}
+                </span>
               </button>
             </div>
           </div>
