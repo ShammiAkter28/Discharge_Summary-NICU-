@@ -127,3 +127,32 @@ CREATE TABLE IF NOT EXISTS ip_nicuadvice_assign (
   company_no    VARCHAR(10) DEFAULT '1',
   PRIMARY KEY (admission_no, advice_id)
 );
+
+-- 9. IP_MEDICINE_MASTER (Medicine List LOV Catalog for Discharge Prescriptions)
+CREATE TABLE IF NOT EXISTS ip_medicine_master (
+  medicine_no      VARCHAR(30) PRIMARY KEY,
+  medicine_name    VARCHAR(200) NOT NULL,
+  default_strength VARCHAR(50),
+  default_uom      VARCHAR(30) DEFAULT 'tab',
+  default_qty      NUMERIC(10, 2) DEFAULT 1,
+  default_duration VARCHAR(100),
+  default_inst_bn  TEXT,
+  default_inst_en  TEXT,
+  company_no       VARCHAR(10) DEFAULT '1'
+);
+
+-- Extended NICU Discharge Form (Step1 & Step2) Columns (Idempotent Migrations)
+ALTER TABLE op_registration ADD COLUMN IF NOT EXISTS national_id VARCHAR(60);
+ALTER TABLE op_registration ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE op_registration ADD COLUMN IF NOT EXISTS mother_gender VARCHAR(20);
+ALTER TABLE op_registration ADD COLUMN IF NOT EXISTS mother_blood_group VARCHAR(20);
+
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS discharge_type VARCHAR(100);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS discharge_note TEXT;
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS delivery_hour VARCHAR(30);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS admitting_doctor VARCHAR(150);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS consultant_by VARCHAR(150);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS child_gender VARCHAR(20);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS child_blood_group VARCHAR(20);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS age_comments VARCHAR(150);
+ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS register_doctor VARCHAR(150);

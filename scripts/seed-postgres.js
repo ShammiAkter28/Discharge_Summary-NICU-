@@ -57,6 +57,7 @@ async function seedPostgres() {
 
     console.log("3. Seeding IP_BED...");
     const beds = [
+      ["INC-1", "NICU", "NICU Incubator #1 (INC-1)"],
       ["BED-NICU-01", "NICU-L3", "NICU Incubator #01"],
       ["BED-NICU-02", "NICU-L3", "NICU Incubator #02"],
       ["BED-NICU-03", "NICU-L3", "NICU Incubator #03 (Level 3)"],
@@ -226,11 +227,78 @@ async function seedPostgres() {
       `INSERT INTO ip_nicupicudismedicine (
          admission_no, sl_no, medicine_no, medicine_name, strength, uom, quantity, duration, instructions_en, instructions_bn
        ) VALUES
-         ('NICU-2026-081', 1, 'MED-1', 'Syrup Zinc Sulphate (20mg/5ml)', '20mg/5ml', 'ml', 1, '14 Days', 'OD (Once Daily) - Give in morning between feeds', 'সকালে খাওয়ার মাঝে খাওয়াবেন'),
-         ('NICU-2026-081', 2, 'MED-2', 'Vitamin D3 Drops (400 IU/drop)', '400 IU', 'drop', 1, '6 Months', 'OD (Once Daily) - Directly into baby mouth before feed', 'খাওয়ানোর আগে সরাসরি মুখে ১ ফোঁটা'),
-         ('NICU-2026-081', 3, 'MED-3', 'Iron Polymaltose Complex Drops', '50mg/ml', 'drop', 1, '3 Months', 'BD (Twice Daily) - Give after feed', 'খাওয়ানোর পর দেবেন')
+         ('NICU-2026-081', 1, 'I1701010201', 'SYRUP ZINC SULPHATE (20MG/5ML)', '20mg/5ml', 'ml', 1, '14 Days', 'OD (Once Daily) - Give in morning between feeds', 'সকালে খাওয়ার মাঝে খাওয়াবেন'),
+         ('NICU-2026-081', 2, 'I1701010202', 'VITAMIN D3 DROPS (400 IU/DROP)', '400 IU', 'drop', 1, '6 Months', 'OD (Once Daily) - Directly into baby mouth before feed', 'খাওয়ানোর আগে সরাসরি মুখে ১ ফোঁটা'),
+         ('NICU-2026-081', 3, 'I1701010203', 'IRON POLYMALTOSE COMPLEX DROPS', '50mg/ml', 'drop', 1, '3 Months', 'BD (Twice Daily) - Give after feed', 'খাওয়ানোর পর দেবেন')
        ON CONFLICT (admission_no, sl_no) DO NOTHING`
     );
+
+    console.log("6. Seeding sample currently-admitted patient (A260301175532 - Baby of Runa Akter)...");
+    await client.query(
+      `INSERT INTO op_registration (
+         reg_no, full_name, first_name, last_name, fname, mname,
+         dob, gender, blood_group, mother_gender, mother_blood_group,
+         national_id, address, pat_mobile, birth_weight, age_yy, age_mm, age_dd, company_no
+       ) VALUES (
+         'R2603011701149', 'Baby of Runa Akter', 'Baby of', 'Runa Akter', 'Md. Hasan', 'Runa Akter',
+         '2026-03-23', 'M', 'O+', 'Female', 'O+',
+         '', 'Not Available', '+8801711223344', 2.40, 0, 8, 17, '1'
+       )
+       ON CONFLICT (reg_no) DO UPDATE SET
+         full_name = EXCLUDED.full_name,
+         address = COALESCE(op_registration.address, EXCLUDED.address)`
+    );
+    await client.query(
+      `INSERT INTO ip_admission (
+         admission_no, reg_no, bed_no, admission_dt,
+         primary_doctor, doc_name, full_name, pat_age, gender, ward_cabin, new_born_baby, company_no
+       ) VALUES (
+         'A260301175532', 'R2603011701149', 'INC-1', '2026-03-27',
+         'Prof. Dr. A. K. M. Shamsuddin', 'Prof. Dr. A. K. M. Shamsuddin',
+         'Baby of Runa Akter', '0 Y 8 M 17 D', 'M', 'INC-1', 'Y', '1'
+       )
+       ON CONFLICT (admission_no) DO NOTHING`
+    );
+
+    console.log("7. Seeding IP_MEDICINE_MASTER catalog...");
+    const masterMeds = [
+      ["I1505010144", "SIZONIL 1 MG TAB", "20 mg", "tab", 1, "7 day's", "খাওয়ার পর প্রতিদিন ১ বার", "Once daily after feeding"],
+      ["I1603010152", "RETABAC 10GM OINT", "10 mg", "gm", 1, "5 day's", "আক্রান্ত স্থানে দিনে ২ বার লাগাবেন", "Apply topically twice daily"],
+      ["I1506010145", "FEMITON 500 MG TAB.", "5 mg", "tab", 1, "2 day's", "চিকিৎসকের পরামর্শ অনুযায়ী খাওয়াবেন", "As directed by physician"],
+      ["I1501010011", "PREGCARE 5GM SACHET.", "5 gm", "sachet", 1, "14 day's", "প্রতিদিন ১ স্যাশে পানির সাথে মিশিয়ে", "1 sachet daily dissolved in water"],
+      ["I1502010025", "EPOETIN 5000 IU INJ - (0.5ML)", "5000 IU", "inj", 1, "As advised", "চিকিৎসকের তত্ত্বাবধানে ইনজেকশন দেবেন", "Administer under physician supervision"],
+      ["I1505010143", "SIZONIL 5 MG TAB", "5 mg", "tab", 1, "7 day's", "প্রতিদিন ১ বার খাওয়ার পর", "Once daily after meal"],
+      ["I1504010088", "CANDINIL 50 MG CAP", "50 mg", "cap", 1, "7 day's", "প্রতিদিন ১ টি করে খাওয়াবেন", "Once daily"],
+      ["I1601010042", "MIRAKOF 100 ML SYP", "100 ml", "syp", 1, "7 day's", "আধা চামচ করে দিনে ২ বার", "2.5 ml twice daily"],
+      ["I1602010090", "AIR MATRESS (SIZE-200*90CM)", "Standard", "pcs", 1, "Continue", "বিছানায় ব্যবহার করবেন", "Use as supportive bedding"],
+      ["I1604010110", "SYALOX 300 PLUS (20PCS) TAB", "300 mg", "tab", 1, "10 day's", "দিনে ১ বার খাওয়ার পর", "Once daily after meal"],
+      ["I1604010112", "EPASET (30PCS) TAB", "1 tab", "tab", 1, "15 day's", "রাতে খাওয়ার পর ১ টি", "Once daily at night after meal"],
+      ["I1605010121", "ASTA KING-2MG CAP", "2 mg", "cap", 1, "14 day's", "প্রতিদিন সকালে ১ টি", "Once daily in morning"],
+      ["I1605010122", "ASTA KING-4MG CAP", "4 mg", "cap", 1, "14 day's", "প্রতিদিন সকালে ১ টি", "Once daily in morning"],
+      ["I1606010131", "BIOGUT 250MG CAP", "250 mg", "cap", 1, "7 day's", "দিনে ২ বার খাওয়ার পর", "Twice daily after feeding"],
+      ["I1606010132", "BIOGUT 500MG CAP", "500 mg", "cap", 1, "7 day's", "দিনে ২ বার খাওয়ার পর", "Twice daily after meal"],
+      ["I1607010140", "BEXIPRED 5 MG TAB", "5 mg", "tab", 1, "5 day's", "সকালে খাওয়ার পর ১ টি", "Once daily in morning after meal"],
+      ["I1608010148", "MOVICOL LIQUID 200 ML", "200 ml", "ml", 1, "7 day's", "প্রয়োজন অনুযায়ী পানির সাথে", "Dilute with water as advised"],
+      ["I1507010155", "LINATAB 5 MG TAB", "5 mg", "tab", 1, "30 day's", "প্রতিদিন ১ বার", "Once daily"],
+      ["I1508010160", "OSTOCAL DX TAB. (30PCS) POT.", "500 mg", "tab", 1, "30 day's", "প্রতিদিন দুপুরে খাওয়ার পর ১ টি", "Once daily after lunch"],
+      ["I1701010201", "SYRUP ZINC SULPHATE (20MG/5ML)", "20mg/5ml", "ml", 1, "14 day's", "সকালে খাওয়ার মাঝে ২.৫ মি.লি.", "2.5 ml once daily between feeds"],
+      ["I1701010202", "VITAMIN D3 DROPS (400 IU/DROP)", "400 IU", "drop", 1, "6 Months", "খাওয়ানোর আগে সরাসরি মুখে ১ ফোঁটা", "1 drop orally once daily before feed"],
+      ["I1701010203", "IRON POLYMALTOSE COMPLEX DROPS", "50mg/ml", "drop", 1, "3 Months", "খাওয়ানোর পর ২ ফোঁটা দিনে ২ বার", "2 drops twice daily after feed"],
+      ["I1701010204", "MULTIVITAMIN PEDIATRIC DROPS", "0.5 ml", "ml", 1, "2 Months", "প্রতিদিন সকালে ০.৫ মি.লি.", "0.5 ml once daily in the morning"],
+      ["I1701010205", "NAPA PEDIATRIC DROPS (80MG/ML)", "80mg/ml", "drop", 1, "SOS (Fever)", "জ্বর হলে প্রতি ৬ ঘণ্টা পর পর ০.৫ মি.লি.", "0.5 ml every 6 hours if fever > 100°F"],
+    ];
+    for (const [mNo, mName, str, uom, qty, dur, bn, en] of masterMeds) {
+      await client.query(
+        `INSERT INTO ip_medicine_master (
+           medicine_no, medicine_name, default_strength, default_uom, default_qty, default_duration, default_inst_bn, default_inst_en, company_no
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'1')
+         ON CONFLICT (medicine_no) DO UPDATE SET
+           medicine_name = EXCLUDED.medicine_name,
+           default_strength = EXCLUDED.default_strength,
+           default_duration = EXCLUDED.default_duration`,
+        [mNo, mName, str, uom, qty, dur, bn, en]
+      );
+    }
 
     console.log("SUCCESS: PostgreSQL/Neon schema and NICU sample data seeded!");
   } finally {

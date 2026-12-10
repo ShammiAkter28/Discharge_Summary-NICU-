@@ -28,49 +28,63 @@ export interface NicuAdviceItem {
 export interface DischargeSummary {
   id?: string;
   admissionId: string;
-  regNo?: string;
+  regNo?: string; // HN (Hospital / Registration No)
   patientName: string;
   guardianName?: string;
   fatherName?: string;
   motherName?: string;
+  nationalId?: string;
+  address?: string;
+  motherGender?: string;
+  motherBloodGroup?: string;
   dob?: string;
   calculatedAgeDays?: number;
   birthAgeCriteriaCategory?: string;
   age: string;
+  ageComments?: string; // Step2 "* Age Comments"
   gender: "Male" | "Female" | "Other";
+  childGender?: string;
   bloodGroup: string;
+  childBloodGroup?: string;
   bedNo: string;
   bedName?: string;
   wardName?: string;
   department: string;
-  consultantName: string;
+  admittingDoctor?: string;
+  consultantName: string; // Consultant By / Primary Consultant
+  registerDoctor?: string; // Step2 Register / Medical Officer
   admissionDate: string;
   dischargeDate: string;
-  
+  dischargeType?: string;
+  dischargeNote?: string;
+  deliveryDate?: string;
+  deliveryHour?: string;
+
   // Clinical
-  primaryDiagnosis: string;
-  secondaryDiagnosis?: string;
+  chiefComplaint?: string;
+  primaryDiagnosis: string; // Diagnosis
+  secondaryDiagnosis?: string; // Case Summary
   birthWeight?: string;
   dischargeWeight?: string;
   ofcAdm?: number | string;
   ofcDc?: number | string;
-  
-  hospitalCourse: string;
-  investigationSummary?: string;
+
+  hospitalCourse: string; // Treatment In Hospital
+  investigationSummary?: string; // Investigation Done
   conditionAtDischarge: "Stable / Improved" | "Cured" | "Referred / Transferred" | "Discharged on Request (DORB)";
-  
+
   // Feeding & Care
   feedingAdvice?: string;
   instructions: string;
   followUpDate?: string;
   emergencyContact?: string;
-  
+
   // Medications (synced with IP_NICUPICUDISMEDICINE)
   medications: MedicationItem[];
-  
+
   // Advices (synced with IP_NICUADVICE & IP_NICUADVICE_ASSIGN)
   advices?: NicuAdviceItem[];
-  
+
   // Metadata
   hasDischargeRecord?: boolean;
   createdAt?: string;

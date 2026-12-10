@@ -32,6 +32,9 @@ import {
   Info,
   X,
   Users,
+  ChevronsRight,
+  ChevronsLeft,
+  List,
 } from "lucide-react";
 import {
   AdmittedPatientListItem,
@@ -43,7 +46,10 @@ import {
   calculateAgeInDays,
   getBirthAgeCriteriaCategory,
   evaluatePatientAdvices,
+  NicuAdviceDefinition,
 } from "@/lib/nicu-advice-criteria";
+import { MedicineMasterItem } from "@/lib/medicine-catalog";
+import { MedicineLovModal, AdviceLovModal } from "@/components/DischargeLovModals";
 
 // Sample initial data representing a typical NICU case
 const sampleInitialData: DischargeSummary = {
@@ -53,21 +59,38 @@ const sampleInitialData: DischargeSummary = {
   guardianName: "Shammi Akhter (Mother) / Md. Tarek (Father)",
   fatherName: "Md. Tarek",
   motherName: "Shammi Akhter",
+  nationalId: "",
+  address: "Dhaka, Bangladesh",
+  motherGender: "Female",
+  motherBloodGroup: "B+",
   dob: "2026-11-01",
   calculatedAgeDays: 16,
   birthAgeCriteriaCategory: "উত্তর নবজাতক পর্যায় (বয়স: ১৫ - ২৮ দিন)",
-  age: "33 Weeks Gestation (16 Days Old)",
+  age: "0 Y 0 M 16 D",
+  ageComments: "16 days",
   gender: "Female",
-  bloodGroup: "B Positive (B+)",
+  childGender: "Female",
+  bloodGroup: "B+",
+  childBloodGroup: "B+",
   bedNo: "BED-NICU-03",
   bedName: "NICU Incubator #03 (Level 3)",
   wardName: "NICU-L3",
   department: "Department of Neonatology & Inpatient Pediatrics",
+  admittingDoctor: "Dr. Farhana Yasmin",
   consultantName: "Prof. Dr. A. K. M. Shamsuddin",
+  registerDoctor: "Dr. Mahfuzur Rahman",
   admissionDate: "2026-11-01",
   dischargeDate: "2026-11-18",
-  birthWeight: "1.45 kg",
-  dischargeWeight: "1.82 kg",
+  dischargeType: "Stable / Improved",
+  dischargeNote: "Discharged home in stable condition on oral feeds.",
+  deliveryDate: "2026-11-01",
+  deliveryHour: "08:30 AM",
+  birthWeight: "1.45",
+  dischargeWeight: "1.82",
+  ofcAdm: "29.5",
+  ofcDc: "31.0",
+  chiefComplaint:
+    "Preterm newborn admitted with respiratory distress, tachypnea, and low birth weight.",
   primaryDiagnosis:
     "Preterm (33+ weeks) with Very Low Birth Weight (VLBW) + Respiratory Distress Syndrome (RDS) - Resolved + Neonatal Hyperbilirubinemia",
   secondaryDiagnosis:
@@ -139,6 +162,9 @@ const sampleInitialData: DischargeSummary = {
 export default function DischargeDashboard() {
   const [formData, setFormData] = useState<DischargeSummary>(sampleInitialData);
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
+  const [activeStep, setActiveStep] = useState<"step1" | "step2">("step1");
+  const [medicineLovRowIndex, setMedicineLovRowIndex] = useState<number | null>(null);
+  const [adviceLovOpen, setAdviceLovOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [searchAdmId, setSearchAdmId] = useState("");
   const [admittedPatients, setAdmittedPatients] = useState<AdmittedPatientListItem[]>([]);
@@ -346,7 +372,7 @@ export default function DischargeDashboard() {
   const handleMedChange = (
     index: number,
     field: keyof MedicationItem,
-    value: string
+    value: string | number
   ) => {
     setFormData((prev) => {
       const updatedMeds = [...prev.medications];
@@ -364,18 +390,92 @@ export default function DischargeDashboard() {
       medications: [
         ...prev.medications,
         {
-          id: `MED-00${prev.medications.length + 1}`,
+          id: "",
           name: "",
           dosage: "",
-          frequency: "OD (Once Daily)",
-          duration: "7 Days",
+          frequency: "",
+          duration: "",
           instructions: "",
           instructionsBn: "",
           strength: "",
-          uom: "ml",
+          uom: "tab",
           quantity: 1,
         },
       ],
+    }));
+  };
+
+  const handleSelectMedicineFromLov = (med: MedicineMasterItem) => {
+    setFormData((prev) => {
+      const newMedItem: MedicationItem = {
+        id: med.medicineNo,
+        name: med.medicineName,
+        strength: med.strength || "",
+        dosage: med.strength || "",
+        uom: med.uom || "tab",
+        quantity: med.quantity || 1,
+        duration: med.duration || "7 day's",
+        frequency: med.instructionsEn || "",
+        instructions: med.instructionsEn || "",
+        instructionsBn: med.instructionsBn || "",
+      };
+
+      const updated = [...prev.medications];
+      if (
+        medicineLovRowIndex !== null &&
+        medicineLovRowIndex >= 0 &&
+        medicineLovRowIndex < updated.length
+      ) {
+        updated[medicineLovRowIndex] = newMedItem;
+      } else {
+        updated.push(newMedItem);
+      }
+      return { ...prev, medications: updated };
+    });
+    setMedicineLovRowIndex(null);
+  };
+
+  const handleSelectAdviceFromLov = (adv: NicuAdviceDefinition) => {
+    setFormData((prev) => {
+      const current = prev.advices || [];
+      const exists = current.some((a) => a.adviceId === adv.adviceId);
+      if (exists) {
+        return {
+          ...prev,
+          advices: current.map((a) =>
+            a.adviceId === adv.adviceId ? { ...a, selected: true } : a
+          ),
+        };
+      }
+      return {
+        ...prev,
+        advices: [
+          ...current,
+          {
+            adviceId: adv.adviceId,
+            adviceType: adv.adviceType,
+            adviceEnglish: adv.adviceEnglish,
+            adviceBangla: adv.adviceBanglaUnicode,
+            adviceBanglaRaw: adv.adviceBanglaBijoy,
+            minAgeDays: adv.minAgeDays,
+            maxAgeDays: adv.maxAgeDays,
+            categoryLabelEn: adv.categoryLabelEn,
+            categoryLabelBn: adv.categoryLabelBn,
+            isRecommended: true,
+            selected: true,
+          },
+        ],
+      };
+    });
+    setAdviceLovOpen(false);
+  };
+
+  const handleAdviceTextChange = (adviceId: string, newBanglaText: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      advices: (prev.advices || []).map((a) =>
+        a.adviceId === adviceId ? { ...a, adviceBangla: newBanglaText } : a
+      ),
     }));
   };
 
@@ -989,788 +1089,1119 @@ export default function DischargeDashboard() {
           </div>
         </section>
 
-        {/* View Mode Switching: EDIT FORM vs PRINT PREVIEW */}
+        {/* View Mode Switching: EDIT FORM (Step1 / Step2) vs PRINT PREVIEW (Report) */}
         {viewMode === "edit" ? (
           /* ============================================================== */
-          /*                       EDIT DISCHARGE FORM                      */
+          /*       ( NICU ) - DISCHARGE SUMMARY (STEP 1 & STEP 2 TABS)      */
           /* ============================================================== */
-          <div className="space-y-6">
-            {/* Section 1: Patient Demographics & Birth Age Criteria Banner */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              <div className="bg-gradient-to-r from-sky-500 to-indigo-600 px-6 py-4 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-white/10 rounded-xl backdrop-blur-sm">
-                    <Baby className="w-5 h-5 text-white" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold">
-                      Patient Demographics & Birth Age Criteria
-                    </h2>
-                    <p className="text-xs text-sky-100">
-                      Joined from <code className="font-mono">OP_REGISTRATION</code>,{" "}
-                      <code className="font-mono">IP_ADMISSION</code> &amp;{" "}
-                      <code className="font-mono">IP_BED</code>
-                    </p>
-                  </div>
-                </div>
-
-                {/* Birth Age Criteria Tag */}
-                <div className="bg-white/20 backdrop-blur-md px-3.5 py-1.5 rounded-xl border border-white/30 text-xs font-semibold flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-amber-200" />
-                  <span>
-                    বয়স পর্যায়: {criteriaCategory.labelBn}
-                  </span>
-                </div>
-              </div>
-
-              <div className="p-6">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                  <div ref={admFieldRef} className="relative">
-                    <label className="flex items-center justify-between font-semibold text-slate-700 mb-1">
-                      <span>Admission No (IP_ADMISSION) *</span>
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                          formData.hasDischargeRecord === false
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {formData.hasDischargeRecord === false
-                          ? "Admitted • Auto-Filled"
-                          : "Auto-Fill Active"}
-                      </span>
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        name="admissionId"
-                        value={formData.admissionId}
-                        onFocus={() => setShowAdmFieldDropdown(true)}
-                        onChange={(e) => {
-                          handleInputChange(e);
-                          setShowAdmFieldDropdown(true);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            handleSearchFromOracle(formData.admissionId);
-                          } else if (e.key === "Escape") {
-                            setShowAdmFieldDropdown(false);
-                          }
-                        }}
-                        onBlur={() => {
-                          const typed = formData.admissionId.trim();
-                          if (
-                            typed &&
-                            typed.toUpperCase() !== lastLoadedAdmNo.trim().toUpperCase()
-                          ) {
-                            const exactMatch = admittedPatients.find(
-                              (p) =>
-                                p.ADMISSION_NO.trim().toUpperCase() === typed.toUpperCase() ||
-                                (p.REG_NO && p.REG_NO.trim().toUpperCase() === typed.toUpperCase())
-                            );
-                            if (exactMatch) {
-                              handleSearchFromOracle(exactMatch.ADMISSION_NO, true);
-                            }
-                          }
-                        }}
-                        placeholder="Type or pick Admission No..."
-                        className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono font-bold text-slate-900 bg-slate-50"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSearchFromOracle(formData.admissionId)}
-                        disabled={loading}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-sky-700 hover:bg-sky-100 transition-colors"
-                        title="Load & auto-fill Registration + Admission data for this Admission No"
-                      >
-                        <Search className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Inline Admission No Auto-Fill Dropdown */}
-                    {showAdmFieldDropdown && inlineAdmSuggestions.length > 0 && (
-                      <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl z-40 max-h-64 overflow-y-auto">
-                        <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Select Admitted Patient to Auto-Fill
-                        </div>
-                        <ul className="divide-y divide-slate-100">
-                          {inlineAdmSuggestions.map((pat) => (
-                            <li key={pat.ADMISSION_NO}>
-                              <button
-                                type="button"
-                                onMouseDown={(e) => {
-                                  e.preventDefault();
-                                  handleSearchFromOracle(pat.ADMISSION_NO);
-                                }}
-                                className="w-full text-left px-2.5 py-2 hover:bg-sky-50 transition-colors"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-mono font-bold text-[11px] text-sky-900">
-                                    {pat.ADMISSION_NO}
-                                  </span>
-                                  <span
-                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
-                                      pat.HAS_DISCHARGE
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-amber-50 text-amber-700"
-                                    }`}
-                                  >
-                                    {pat.HAS_DISCHARGE ? "Discharged" : "Admitted"}
-                                  </span>
-                                </div>
-                                <div className="text-[11px] font-semibold text-slate-800 truncate">
-                                  {pat.PATIENT_NAME}
-                                </div>
-                                <div className="text-[10px] text-slate-500 truncate">
-                                  {pat.REG_NO || "No Reg"} • {pat.BED_NO || "No Bed"} •{" "}
-                                  {pat.ADMISSION_DATE || ""}
-                                </div>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Registration No (OP_REGISTRATION)
-                    </label>
-                    <input
-                      type="text"
-                      name="regNo"
-                      value={formData.regNo || ""}
-                      onChange={handleInputChange}
-                      placeholder="e.g. REG-2026-0081"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Patient / Baby Name *
-                    </label>
-                    <input
-                      type="text"
-                      name="patientName"
-                      value={formData.patientName}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-semibold text-slate-900"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Date of Birth (DOB)
-                    </label>
-                    <input
-                      type="date"
-                      name="dob"
-                      value={formData.dob || ""}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-medium text-slate-900"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Mother&apos;s Name (MNAME)
-                    </label>
-                    <input
-                      type="text"
-                      name="motherName"
-                      value={formData.motherName || ""}
-                      onChange={handleInputChange}
-                      placeholder="e.g. Shammi Akhter"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Father&apos;s Name (FNAME)
-                    </label>
-                    <input
-                      type="text"
-                      name="fatherName"
-                      value={formData.fatherName || ""}
-                      onChange={handleInputChange}
-                      placeholder="e.g. Md. Tarek"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Age / Gestation Describe (PAT_AGEDESCRIBE)
-                    </label>
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        name="age"
-                        value={formData.age}
-                        onChange={handleInputChange}
-                        placeholder="e.g. 16 Days / 33 Weeks"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleRecalculateAdvicesForAge}
-                        className="px-2.5 py-1.5 bg-sky-100 text-sky-800 hover:bg-sky-200 rounded-lg text-[11px] font-bold shrink-0"
-                        title="Recalculate advices based on this age"
-                      >
-                        Sync Age
-                      </button>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Gender
-                    </label>
-                    <select
-                      name="gender"
-                      value={formData.gender}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 bg-white"
-                    >
-                      <option value="Male">Male (M)</option>
-                      <option value="Female">Female (F)</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Blood Group
-                    </label>
-                    <input
-                      type="text"
-                      name="bloodGroup"
-                      value={formData.bloodGroup}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Bed / Incubator (IP_BED)
-                    </label>
-                    <input
-                      type="text"
-                      name="bedNo"
-                      value={formData.bedNo}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Admission Date
-                    </label>
-                    <input
-                      type="date"
-                      name="admissionDate"
-                      value={formData.admissionDate}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Discharge Date
-                    </label>
-                    <input
-                      type="date"
-                      name="dischargeDate"
-                      value={formData.dischargeDate}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-semibold"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: Clinical Details & Physical Measurements */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-3">
-                <HeartPulse className="w-4 h-4 text-rose-500" />
-                <span>Clinical Diagnoses & Neonatal Measurements (IP_NICUPICUDISCHARGE)</span>
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Birth Weight (kg)
-                  </label>
-                  <input
-                    type="text"
-                    name="birthWeight"
-                    value={formData.birthWeight || ""}
-                    onChange={handleInputChange}
-                    placeholder="e.g. 1.45 kg"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Discharge Weight (kg)
-                  </label>
-                  <input
-                    type="text"
-                    name="dischargeWeight"
-                    value={formData.dischargeWeight || ""}
-                    onChange={handleInputChange}
-                    placeholder="e.g. 1.82 kg"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-bold text-emerald-700"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Condition at Discharge
-                  </label>
-                  <select
-                    name="conditionAtDischarge"
-                    value={formData.conditionAtDischarge}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 bg-white"
-                  >
-                    <option value="Stable / Improved">Stable / Improved</option>
-                    <option value="Cured">Cured</option>
-                    <option value="Referred / Transferred">Referred / Transferred</option>
-                    <option value="Discharged on Request (DORB)">Discharged on Request (DORB)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Attending Consultant
-                  </label>
-                  <input
-                    type="text"
-                    name="consultantName"
-                    value={formData.consultantName}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-medium"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Primary Diagnosis *
-                  </label>
-                  <textarea
-                    rows={2}
-                    name="primaryDiagnosis"
-                    value={formData.primaryDiagnosis}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-medium"
-                    required
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Secondary Diagnoses / Case Summary
-                  </label>
-                  <textarea
-                    rows={2}
-                    name="secondaryDiagnosis"
-                    value={formData.secondaryDiagnosis || ""}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Hospital Course & Management
-                  </label>
-                  <textarea
-                    rows={3}
-                    name="hospitalCourse"
-                    value={formData.hospitalCourse}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Investigation Summary (Lab & Imaging)
-                  </label>
-                  <textarea
-                    rows={3}
-                    name="investigationSummary"
-                    value={formData.investigationSummary || ""}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-[11px] text-slate-800"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* ⭐ Section 3: BANGLA ADVICE ENGINE (IP_NICUADVICE & IP_NICUADVICE_ASSIGN) */}
-            <div className="bg-white rounded-2xl border-2 border-indigo-200 shadow-md overflow-hidden">
-              <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-slate-900 px-6 py-4 text-white flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="p-2 bg-indigo-500/30 rounded-xl border border-indigo-400/30">
-                    <Sparkles className="w-5 h-5 text-indigo-300" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-bold flex items-center gap-2">
-                      <span>বাংলা উপদেশ ও স্বাস্থ্য পরামর্শ (IP_NICUADVICE & IP_NICUADVICE_ASSIGN)</span>
-                      <span className="bg-amber-400 text-slate-900 text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider">
-                        Birth Age Criteria
-                      </span>
-                    </h2>
-                    <p className="text-xs text-indigo-200">
-                      Showing Bangla advice to patient summary report according to patient birth age criteria ({ageInDays} days old)
-                    </p>
-                  </div>
-                </div>
-
-                {/* Filter & Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => selectAllAdvices(true)}
-                    className="px-3 py-1 bg-indigo-700 hover:bg-indigo-600 rounded-lg text-white font-semibold transition"
-                  >
-                    Select All Recommended
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => selectAllAdvices(false)}
-                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded-lg text-indigo-100 transition"
-                  >
-                    Select All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deselectAllAdvices}
-                    className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded-lg text-indigo-100 transition"
-                  >
-                    Clear All
-                  </button>
-                </div>
-              </div>
-
-              {/* Filter tabs & Category summary banner */}
-              <div className="bg-indigo-50/70 border-b border-indigo-100 px-6 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-indigo-950">Filter Advices:</span>
-                  <div className="flex rounded-lg bg-indigo-200/50 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setAdviceFilter("recommended")}
-                      className={`px-3 py-1 rounded-md font-semibold transition ${
-                        adviceFilter === "recommended"
-                          ? "bg-white text-indigo-950 shadow-sm"
-                          : "text-indigo-800 hover:text-indigo-950"
-                      }`}
-                    >
-                      ⭐ Recommended for Age ({criteriaCategory.labelBn})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdviceFilter("all")}
-                      className={`px-3 py-1 rounded-md font-semibold transition ${
-                        adviceFilter === "all"
-                          ? "bg-white text-indigo-950 shadow-sm"
-                          : "text-indigo-800 hover:text-indigo-950"
-                      }`}
-                    >
-                      All 16 Advices
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdviceFilter("general")}
-                      className={`px-3 py-1 rounded-md font-semibold transition ${
-                        adviceFilter === "general"
-                          ? "bg-white text-indigo-950 shadow-sm"
-                          : "text-indigo-800 hover:text-indigo-950"
-                      }`}
-                    >
-                      General Care (G)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAdviceFilter("doctor")}
-                      className={`px-3 py-1 rounded-md font-semibold transition ${
-                        adviceFilter === "doctor"
-                          ? "bg-white text-indigo-950 shadow-sm"
-                          : "text-indigo-800 hover:text-indigo-950"
-                      }`}
-                    >
-                      Discharge &amp; Follow-up (D)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="text-right text-[11px] text-indigo-800 font-medium">
-                  Selected for Report:{" "}
-                  <strong className="text-indigo-950 font-bold">
-                    {selectedAdvicesForReport.length} of {formData.advices?.length || 0}
-                  </strong>
-                </div>
-              </div>
-
-              {/* Advice Cards Grid */}
-              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-                {displayedAdvices.map((adv) => (
-                  <div
-                    key={adv.adviceId}
-                    onClick={() => toggleAdviceSelection(adv.adviceId)}
-                    className={`cursor-pointer rounded-xl border p-4 transition-all flex items-start gap-3 select-none ${
-                      adv.selected
-                        ? "bg-indigo-50/50 border-indigo-400 shadow-sm ring-1 ring-indigo-300"
-                        : "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/50 opacity-80"
-                    }`}
-                  >
-                    <div className="pt-0.5 text-indigo-600 shrink-0">
-                      {adv.selected ? (
-                        <CheckSquare className="w-5 h-5 text-indigo-600" />
-                      ) : (
-                        <Square className="w-5 h-5 text-slate-300" />
-                      )}
-                    </div>
-
-                    <div className="flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
-                            {adv.adviceId}
-                          </span>
-                          <span className="text-[11px] font-bold text-slate-700">
-                            {adv.categoryLabelBn || adv.categoryLabelEn}
-                          </span>
-                        </div>
-
-                        {adv.isRecommended && (
-                          <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-300 flex items-center gap-1">
-                            <span>⭐</span>
-                            <span>বয়স উপযোগী</span>
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Unicode Bangla Advice Text */}
-                      <p className="text-sm font-semibold text-slate-900 leading-snug">
-                        {adv.adviceBangla}
-                      </p>
-
-                      {/* English Advice Text */}
-                      <p className="text-xs text-slate-500 leading-relaxed font-sans">
-                        {adv.adviceEnglish}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Section 4: Prescribed Discharge Medications (IP_NICUPICUDISMEDICINE) */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Pill className="w-4 h-4 text-emerald-600" />
-                  <span>Discharge Medications (IP_NICUPICUDISMEDICINE)</span>
-                </h3>
+          <div className="space-y-4">
+            {/* Oracle-Style Step1 / Step2 Tab Strip */}
+            <div className="flex items-end justify-between border-b-2 border-slate-300">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={addMedication}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-semibold text-xs border border-emerald-200"
+                  onClick={() => setActiveStep("step1")}
+                  className={`px-5 py-2 rounded-t-xl text-xs font-bold border-x border-t transition-all ${
+                    activeStep === "step1"
+                      ? "bg-white text-blue-950 border-slate-300 -mb-[2px] pb-2.5 shadow-sm"
+                      : "bg-teal-700/90 text-white border-teal-800 hover:bg-teal-600"
+                  }`}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Medicine</span>
+                  Step1 — Patient, Delivery &amp; Clinical Summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveStep("step2")}
+                  className={`px-5 py-2 rounded-t-xl text-xs font-bold border-x border-t transition-all ${
+                    activeStep === "step2"
+                      ? "bg-white text-blue-950 border-slate-300 -mb-[2px] pb-2.5 shadow-sm"
+                      : "bg-teal-700/90 text-white border-teal-800 hover:bg-teal-600"
+                  }`}
+                >
+                  Step2 — Medication on Discharge &amp; Advice ({formData.medications.length} Rx •{" "}
+                  {selectedAdvicesForReport.length} Advice)
                 </button>
               </div>
 
-              {formData.medications.length === 0 ? (
-                <div className="text-center py-6 text-slate-400 text-xs">
-                  No discharge medications prescribed. Click &quot;Add Medicine&quot; above.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 text-slate-500 font-semibold bg-slate-50/50">
-                        <th className="py-2.5 px-3">#</th>
-                        <th className="py-2.5 px-3 min-w-[200px]">Medicine &amp; Strength</th>
-                        <th className="py-2.5 px-3 min-w-[120px]">Dosage</th>
-                        <th className="py-2.5 px-3 min-w-[140px]">Frequency</th>
-                        <th className="py-2.5 px-3 min-w-[100px]">Duration</th>
-                        <th className="py-2.5 px-3 min-w-[180px]">Instructions (EN / BN)</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {formData.medications.map((med, index) => (
-                        <tr key={med.id || index} className="hover:bg-slate-50/50">
-                          <td className="py-2 px-3 font-mono text-slate-400">{index + 1}</td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={med.name}
-                              onChange={(e) => handleMedChange(index, "name", e.target.value)}
-                              placeholder="e.g. Syrup Zinc Sulphate"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-900 font-medium text-xs focus:ring-1 focus:ring-sky-500"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={med.dosage}
-                              onChange={(e) => handleMedChange(index, "dosage", e.target.value)}
-                              placeholder="e.g. 2.5 ml"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 text-xs"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={med.frequency}
-                              onChange={(e) => handleMedChange(index, "frequency", e.target.value)}
-                              placeholder="e.g. OD / BD / TDS"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 text-xs"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={med.duration}
-                              onChange={(e) => handleMedChange(index, "duration", e.target.value)}
-                              placeholder="e.g. 14 Days"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 text-xs"
-                            />
-                          </td>
-                          <td className="py-2 px-3">
-                            <input
-                              type="text"
-                              value={med.instructions}
-                              onChange={(e) => handleMedChange(index, "instructions", e.target.value)}
-                              placeholder="e.g. After feeds (সকালে খাওয়ার মাঝে)"
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-800 text-xs"
-                            />
-                          </td>
-                          <td className="py-2 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => removeMedication(index)}
-                              className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg"
-                              title="Delete row"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {/* Section 5: Feeding, Follow-up & Emergency Notes */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-3">
-                <AlertTriangle className="w-4 h-4 text-amber-500" />
-                <span>Feeding Care, Emergency Signs &amp; Follow-up</span>
-              </h3>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Feeding &amp; Nutritional Advice
-                  </label>
-                  <textarea
-                    rows={3}
-                    name="feedingAdvice"
-                    value={formData.feedingAdvice || ""}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Emergency Danger Signs &amp; Instructions
-                  </label>
-                  <textarea
-                    rows={3}
-                    name="instructions"
-                    value={formData.instructions}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Next Follow-up Appointment
-                  </label>
-                  <input
-                    type="date"
-                    name="followUpDate"
-                    value={formData.followUpDate || ""}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-semibold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Emergency Contact Helpline
-                  </label>
-                  <input
-                    type="text"
-                    name="emergencyContact"
-                    value={formData.emergencyContact || ""}
-                    onChange={handleInputChange}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-800 font-mono"
-                  />
-                </div>
+              <div className="hidden md:flex items-center gap-2 pb-1.5 text-xs">
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-900 border border-indigo-200 font-semibold flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                  বয়স পর্যায়: {criteriaCategory.labelBn}
+                </span>
               </div>
             </div>
 
-            {/* Bottom Save Action Bar */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setViewMode("preview")}
-                className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100 flex items-center gap-2"
-              >
-                <Eye className="w-4 h-4" />
-                <span>Preview Discharge Summary (NICU)</span>
-              </button>
+            {activeStep === "step1" ? (
+              /* ===================== STEP 1 ===================== */
+              <div className="bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="bg-gradient-to-r from-blue-950 via-blue-900 to-indigo-900 px-6 py-3.5 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <h2 className="text-base md:text-lg font-extrabold tracking-wide text-center sm:text-left">
+                    ( NICU ) - Discharge Summary
+                  </h2>
+                  <span
+                    className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                      formData.hasDischargeRecord === false
+                        ? "bg-amber-400/20 text-amber-200 border-amber-300/40"
+                        : "bg-emerald-400/20 text-emerald-200 border-emerald-300/40"
+                    }`}
+                  >
+                    {formData.hasDischargeRecord === false
+                      ? "Admitted Patient Loaded (Auto-Filled from Registration & Admission)"
+                      : "Existing Discharge Record Loaded"}
+                  </span>
+                </div>
 
-              <button
-                type="button"
-                onClick={handleSaveToOracle}
-                disabled={loading}
-                className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white font-bold text-xs shadow-md shadow-sky-600/30 flex items-center gap-2"
-              >
-                <Save className="w-4 h-4" />
-                <span>
-                  {loading
-                    ? "Saving Record..."
-                    : dbMode === "offline"
-                    ? "Save Discharge Summary (Offline)"
-                    : `Save All 7 Tables (${dbProviderLabel})`}
-                </span>
-              </button>
-            </div>
+                <div className="p-5 space-y-5 text-xs">
+                  {/* Block A: Registration & Admission Auto-Fill Details */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pb-4 border-b border-slate-200">
+                    {/* Admission No (Interactive Auto-Fill LOV Combobox) */}
+                    <div ref={admFieldRef} className="relative">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Admission No <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="text"
+                          name="admissionId"
+                          value={formData.admissionId}
+                          onFocus={() => setShowAdmFieldDropdown(true)}
+                          onChange={(e) => {
+                            handleInputChange(e);
+                            setShowAdmFieldDropdown(true);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              handleSearchFromOracle(formData.admissionId);
+                            } else if (e.key === "Escape") {
+                              setShowAdmFieldDropdown(false);
+                            }
+                          }}
+                          onBlur={() => {
+                            const typed = formData.admissionId.trim();
+                            if (
+                              typed &&
+                              typed.toUpperCase() !== lastLoadedAdmNo.trim().toUpperCase()
+                            ) {
+                              const exactMatch = admittedPatients.find(
+                                (p) =>
+                                  p.ADMISSION_NO.trim().toUpperCase() === typed.toUpperCase() ||
+                                  (p.REG_NO && p.REG_NO.trim().toUpperCase() === typed.toUpperCase())
+                              );
+                              if (exactMatch) {
+                                handleSearchFromOracle(exactMatch.ADMISSION_NO, true);
+                              }
+                            }
+                          }}
+                          placeholder="e.g. A260301175532"
+                          className="w-full pl-3 pr-9 py-2 rounded-lg border-2 border-cyan-400 bg-cyan-50/70 focus:ring-2 focus:ring-sky-500 font-mono font-bold text-slate-950"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleSearchFromOracle(formData.admissionId)}
+                          disabled={loading}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 rounded text-sky-800 hover:bg-cyan-200/70"
+                          title="Search & Auto-Fill from Admission/Registration"
+                        >
+                          <Search className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {showAdmFieldDropdown && inlineAdmSuggestions.length > 0 && (
+                        <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl z-40 max-h-64 overflow-y-auto">
+                          <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                            Select Admitted Patient to Auto-Fill
+                          </div>
+                          <ul className="divide-y divide-slate-100">
+                            {inlineAdmSuggestions.map((pat) => (
+                              <li key={pat.ADMISSION_NO}>
+                                <button
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    handleSearchFromOracle(pat.ADMISSION_NO);
+                                  }}
+                                  className="w-full text-left px-2.5 py-2 hover:bg-sky-50 transition-colors"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-mono font-bold text-[11px] text-sky-900">
+                                      {pat.ADMISSION_NO}
+                                    </span>
+                                    <span
+                                      className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                        pat.HAS_DISCHARGE
+                                          ? "bg-emerald-50 text-emerald-700"
+                                          : "bg-amber-50 text-amber-700"
+                                      }`}
+                                    >
+                                      {pat.HAS_DISCHARGE ? "Discharged" : "Admitted"}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-slate-800 truncate">
+                                    {pat.PATIENT_NAME}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 truncate">
+                                    HN: {pat.REG_NO || "—"} • Bed: {pat.BED_NO || "—"} •{" "}
+                                    {pat.ADMISSION_DATE || ""}
+                                  </div>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Admission Date
+                      </label>
+                      <input
+                        type="date"
+                        name="admissionDate"
+                        value={formData.admissionDate || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900 font-medium"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">Bed</label>
+                      <input
+                        type="text"
+                        name="bedNo"
+                        value={formData.bedNo || ""}
+                        onChange={handleInputChange}
+                        placeholder="e.g. INC-1"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono font-semibold text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        HN (Hospital / Reg No)
+                      </label>
+                      <input
+                        type="text"
+                        name="regNo"
+                        value={formData.regNo || ""}
+                        onChange={handleInputChange}
+                        placeholder="e.g. R2603011701149"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono font-semibold text-slate-900"
+                      />
+                    </div>
+
+                    {/* Row 2: Patient | Age | Mother Gender */}
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Patient <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        name="patientName"
+                        value={formData.patientName}
+                        onChange={handleInputChange}
+                        placeholder="e.g. Baby of Runa Akter"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-semibold text-slate-950"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">Age</label>
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          name="age"
+                          value={formData.age}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 0 Y 8 M 17 D"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleRecalculateAdvicesForAge}
+                          className="px-2 py-1.5 bg-sky-100 text-sky-800 hover:bg-sky-200 rounded-lg text-[10px] font-bold shrink-0"
+                          title="Auto-select Bangla advices matching patient age"
+                        >
+                          Sync
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Mother Gender
+                      </label>
+                      <select
+                        name="motherGender"
+                        value={formData.motherGender || "Female"}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 bg-white text-slate-900"
+                      >
+                        <option value="Female">Female</option>
+                        <option value="Male">Male</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+
+                    {/* Row 3: National ID | Mother Blood Group | DOB */}
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        National ID
+                      </label>
+                      <input
+                        type="text"
+                        name="nationalId"
+                        value={formData.nationalId || ""}
+                        onChange={handleInputChange}
+                        placeholder="Mother / Guardian National ID"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Mother Blood Group
+                      </label>
+                      <select
+                        name="motherBloodGroup"
+                        value={formData.motherBloodGroup || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 bg-white text-slate-900"
+                      >
+                        <option value="">— Select —</option>
+                        <option value="A+">A+</option>
+                        <option value="A-">A-</option>
+                        <option value="B+">B+</option>
+                        <option value="B-">B-</option>
+                        <option value="AB+">AB+</option>
+                        <option value="AB-">AB-</option>
+                        <option value="O+">O+</option>
+                        <option value="O-">O-</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Date of Birth (DOB)
+                      </label>
+                      <input
+                        type="date"
+                        name="dob"
+                        value={formData.dob || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    {/* Row 4: Address | Discharge Type */}
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className="block font-bold text-slate-800 mb-1">Address</label>
+                      <input
+                        type="text"
+                        name="address"
+                        value={formData.address || ""}
+                        onChange={handleInputChange}
+                        placeholder="Not Available"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Discharge Type
+                      </label>
+                      <select
+                        name="dischargeType"
+                        value={formData.dischargeType || formData.conditionAtDischarge || "Stable / Improved"}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            dischargeType: val,
+                            conditionAtDischarge: (
+                              ["Stable / Improved", "Cured", "Referred / Transferred", "Discharged on Request (DORB)"].includes(val)
+                                ? val
+                                : prev.conditionAtDischarge
+                            ) as DischargeSummary["conditionAtDischarge"],
+                          }));
+                        }}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 bg-white text-slate-900 font-medium"
+                      >
+                        <option value="Stable / Improved">Normal / Improved</option>
+                        <option value="Cured">Cured</option>
+                        <option value="Referred / Transferred">Referred / Transferred</option>
+                        <option value="Discharged on Request (DORB)">Discharged on Request (DORB)</option>
+                        <option value="Discharge Against Medical Advice (DAMA)">DAMA</option>
+                        <option value="Absconded">Absconded</option>
+                        <option value="Expired">Expired</option>
+                      </select>
+                    </div>
+
+                    {/* Row 5: Discharge Date | Discharge Note */}
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Discharge Date
+                      </label>
+                      <input
+                        type="date"
+                        name="dischargeDate"
+                        value={formData.dischargeDate || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-bold text-slate-950"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Discharge Note
+                      </label>
+                      <input
+                        type="text"
+                        name="dischargeNote"
+                        value={formData.dischargeNote || ""}
+                        onChange={handleInputChange}
+                        placeholder="Discharge remarks / special note..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Block B: Delivery Date / Hour & Doctors */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pb-4 border-b border-slate-200">
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Delivery Date
+                      </label>
+                      <input
+                        type="date"
+                        name="deliveryDate"
+                        value={formData.deliveryDate || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-semibold text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Delivery Hour
+                      </label>
+                      <input
+                        type="text"
+                        name="deliveryHour"
+                        value={formData.deliveryHour || ""}
+                        onChange={handleInputChange}
+                        placeholder="e.g. 08:30 AM"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Mother&apos;s Name / Father&apos;s Name
+                      </label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <input
+                          type="text"
+                          name="motherName"
+                          value={formData.motherName || ""}
+                          onChange={handleInputChange}
+                          placeholder="Mother"
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          name="fatherName"
+                          value={formData.fatherName || ""}
+                          onChange={handleInputChange}
+                          placeholder="Father"
+                          className="w-full px-2.5 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Guardian Mobile
+                      </label>
+                      <input
+                        type="text"
+                        name="emergencyContact"
+                        value={formData.emergencyContact || ""}
+                        onChange={handleInputChange}
+                        placeholder="+88017..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Admitting Doctor
+                      </label>
+                      <input
+                        type="text"
+                        name="admittingDoctor"
+                        value={formData.admittingDoctor || ""}
+                        onChange={handleInputChange}
+                        placeholder="Admitting physician name"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900 font-medium"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Consultant By
+                      </label>
+                      <input
+                        type="text"
+                        name="consultantName"
+                        value={formData.consultantName || ""}
+                        onChange={handleInputChange}
+                        placeholder="Attending Consultant name"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900 font-semibold"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Block C: OFC, Birth/Discharge Weight & Child Gender / Blood Group */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-4 border-b border-slate-200 bg-slate-50/80 p-4 rounded-xl border">
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          OFC on Admission :
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            name="ofcAdm"
+                            value={formData.ofcAdm ?? ""}
+                            onChange={handleInputChange}
+                            placeholder="e.g. 32.5"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                          />
+                          <span className="font-bold text-slate-600 shrink-0">cm</span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          OFC on D/C :
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            name="ofcDc"
+                            value={formData.ofcDc ?? ""}
+                            onChange={handleInputChange}
+                            placeholder="e.g. 33.2"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                          />
+                          <span className="font-bold text-slate-600 shrink-0">cm</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Birth Wt. :
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            name="birthWeight"
+                            value={formData.birthWeight || ""}
+                            onChange={handleInputChange}
+                            placeholder="e.g. 2.40"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 font-mono text-slate-900"
+                          />
+                          <span className="font-bold text-slate-600 shrink-0">Kg</span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Discharge Wt. :
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            name="dischargeWeight"
+                            value={formData.dischargeWeight || ""}
+                            onChange={handleInputChange}
+                            placeholder="e.g. 2.55"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 font-mono font-bold text-emerald-700"
+                          />
+                          <span className="font-bold text-slate-600 shrink-0">Kg</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Child Gender
+                        </label>
+                        <select
+                          name="childGender"
+                          value={formData.childGender || formData.gender || ""}
+                          onChange={(e) => {
+                            const val = e.target.value as "Male" | "Female" | "Other";
+                            setFormData((prev) => ({
+                              ...prev,
+                              childGender: val,
+                              gender: val || prev.gender,
+                            }));
+                          }}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 text-slate-900 font-medium"
+                        >
+                          <option value="">— Select —</option>
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Other">Other / Ambiguous</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-800 mb-1">
+                          Child Blood Group
+                        </label>
+                        <select
+                          name="childBloodGroup"
+                          value={formData.childBloodGroup || formData.bloodGroup || ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setFormData((prev) => ({
+                              ...prev,
+                              childBloodGroup: val,
+                              bloodGroup: val,
+                            }));
+                          }}
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white focus:ring-2 focus:ring-sky-500 text-slate-900 font-medium"
+                        >
+                          <option value="">— Select —</option>
+                          <option value="A+">A+</option>
+                          <option value="A-">A-</option>
+                          <option value="B+">B+</option>
+                          <option value="B-">B-</option>
+                          <option value="AB+">AB+</option>
+                          <option value="AB-">AB-</option>
+                          <option value="O+">O+</option>
+                          <option value="O-">O-</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Block D: Clinical Textareas matching Screenshot 1 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Chief Complaint
+                      </label>
+                      <textarea
+                        rows={3}
+                        name="chiefComplaint"
+                        value={formData.chiefComplaint || ""}
+                        onChange={handleInputChange}
+                        placeholder="Enter chief complaints at admission..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Case Summary
+                      </label>
+                      <textarea
+                        rows={3}
+                        name="secondaryDiagnosis"
+                        value={formData.secondaryDiagnosis || ""}
+                        onChange={handleInputChange}
+                        placeholder="Enter clinical case summary..."
+                        className="w-full px-3 py-2 rounded-lg border border-cyan-300 bg-cyan-50/40 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Investigation Done
+                      </label>
+                      <textarea
+                        rows={3}
+                        name="investigationSummary"
+                        value={formData.investigationSummary || ""}
+                        onChange={handleInputChange}
+                        placeholder="Lab reports, blood culture, imaging findings..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono text-[11px] text-slate-900"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Diagnosis <span className="text-rose-600">*</span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        name="primaryDiagnosis"
+                        value={formData.primaryDiagnosis}
+                        onChange={handleInputChange}
+                        placeholder="Enter primary & secondary clinical diagnosis..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-medium text-slate-950"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  {/* Treatment In Hospital + >> Button to Step 2 */}
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+                    <div className="flex-1">
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Treatment In Hospital
+                      </label>
+                      <textarea
+                        rows={3}
+                        name="hospitalCourse"
+                        value={formData.hospitalCourse}
+                        onChange={handleInputChange}
+                        placeholder="Inpatient management, oxygen/CPAP, phototherapy, IV fluids, antibiotics, feeding progression..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveStep("step2")}
+                      className="px-5 py-3 rounded-xl bg-emerald-100 hover:bg-emerald-200 border-2 border-emerald-400 text-rose-700 font-black text-sm flex items-center justify-center gap-1.5 shadow-sm transition-all shrink-0"
+                      title="Proceed to Step2 (Medication on Discharge & Advice)"
+                    >
+                      <span>Step2</span>
+                      <ChevronsRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* ===================== STEP 2 ===================== */
+              <div className="bg-white rounded-b-2xl rounded-tr-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div className="p-5 space-y-5 text-xs">
+                  {/* Top Bar: Medication on Discharge + * Age Comments */}
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+                      <h2 className="text-sm font-extrabold text-slate-900 shrink-0 flex items-center gap-2">
+                        <Pill className="w-4 h-4 text-sky-600" />
+                        <span>Medication on Discharge :</span>
+                      </h2>
+
+                      <div className="flex items-center gap-2 flex-1 max-w-md">
+                        <label className="font-extrabold text-slate-900 shrink-0">
+                          <span className="text-rose-600 text-sm mr-0.5">*</span> Age Comments :
+                        </label>
+                        <input
+                          type="text"
+                          name="ageComments"
+                          value={formData.ageComments || ""}
+                          onChange={handleInputChange}
+                          placeholder="e.g. 24 months / 16 days"
+                          className="w-full px-3 py-1.5 rounded-lg border-2 border-cyan-400 bg-cyan-50/70 focus:ring-2 focus:ring-sky-500 font-semibold text-slate-950"
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMedicineLovRowIndex(-1)}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-xs transition-all"
+                      >
+                        <List className="w-3.5 h-3.5" />
+                        <span>Medicine List (LOV)</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addMedication}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-bold"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Row</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Medication Grid Table matching Screenshots 2 & 3 */}
+                  <div className="overflow-x-auto border border-slate-300 rounded-xl">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-100 border-b border-slate-300 text-slate-800 font-bold">
+                        <tr>
+                          <th className="py-2 px-2.5 border-r border-slate-200 w-10 text-center">
+                            SL
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 w-36">
+                            Medicine No
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 min-w-[200px]">
+                            Medicine Name
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 w-24">
+                            Strength
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 w-16 text-center">
+                            Qty.
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 w-24">
+                            Duration
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 min-w-[180px]">
+                            Instructions In Bangla
+                          </th>
+                          <th className="py-2 px-2.5 border-r border-slate-200 min-w-[180px]">
+                            Instructions In English
+                          </th>
+                          <th className="py-2 px-2 w-10 text-center">Del</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {formData.medications.length === 0 ? (
+                          <tr>
+                            <td colSpan={9} className="py-6 text-center text-slate-500">
+                              No medications added yet. Click{" "}
+                              <button
+                                type="button"
+                                onClick={() => setMedicineLovRowIndex(-1)}
+                                className="text-sky-700 font-bold hover:underline"
+                              >
+                                Medicine List (LOV)
+                              </button>{" "}
+                              to pick medicines from the catalog.
+                            </td>
+                          </tr>
+                        ) : (
+                          formData.medications.map((med, index) => (
+                            <tr key={`${med.id}-${index}`} className="hover:bg-sky-50/40">
+                              <td className="py-1.5 px-2 text-center font-mono font-bold bg-cyan-50/60 border-r border-slate-200 text-slate-800">
+                                {index + 1}
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <div className="flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    value={med.id || ""}
+                                    onChange={(e) => handleMedChange(index, "id", e.target.value)}
+                                    onDoubleClick={() => setMedicineLovRowIndex(index)}
+                                    placeholder="I15050..."
+                                    className="w-full px-2 py-1.5 rounded border border-cyan-300 bg-cyan-50/50 font-mono text-[11px] font-semibold text-slate-900"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setMedicineLovRowIndex(index)}
+                                    className="p-1.5 rounded bg-sky-100 hover:bg-sky-200 text-sky-800 shrink-0"
+                                    title="Open Medicine List (LOV)"
+                                  >
+                                    <Search className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <input
+                                  type="text"
+                                  value={med.name}
+                                  onChange={(e) => handleMedChange(index, "name", e.target.value)}
+                                  onDoubleClick={() => setMedicineLovRowIndex(index)}
+                                  placeholder="Double-click or click search for Medicine List"
+                                  className="w-full px-2 py-1.5 rounded border border-slate-200 bg-white font-semibold text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <input
+                                  type="text"
+                                  value={med.strength ?? med.dosage ?? ""}
+                                  onChange={(e) => {
+                                    handleMedChange(index, "strength", e.target.value);
+                                    handleMedChange(index, "dosage", e.target.value);
+                                  }}
+                                  placeholder="20 mg"
+                                  className="w-full px-2 py-1.5 rounded border border-cyan-300 bg-cyan-50/50 text-center font-medium text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={med.quantity ?? 1}
+                                  onChange={(e) =>
+                                    handleMedChange(index, "quantity", Number(e.target.value) || 1)
+                                  }
+                                  className="w-full px-1.5 py-1.5 rounded border border-cyan-300 bg-cyan-50/50 text-center font-mono font-bold text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <input
+                                  type="text"
+                                  value={med.duration || ""}
+                                  onChange={(e) => handleMedChange(index, "duration", e.target.value)}
+                                  placeholder="7 day's"
+                                  className="w-full px-2 py-1.5 rounded border border-cyan-300 bg-cyan-50/50 text-center font-medium text-slate-900"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <textarea
+                                  rows={2}
+                                  value={med.instructionsBn || ""}
+                                  onChange={(e) =>
+                                    handleMedChange(index, "instructionsBn", e.target.value)
+                                  }
+                                  placeholder="বাংলা নির্দেশনা..."
+                                  className="w-full px-2 py-1 rounded border border-cyan-300 bg-cyan-50/40 text-slate-900 leading-snug"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1.5 border-r border-slate-200">
+                                <textarea
+                                  rows={2}
+                                  value={med.instructions || med.frequency || ""}
+                                  onChange={(e) => {
+                                    handleMedChange(index, "instructions", e.target.value);
+                                    handleMedChange(index, "frequency", e.target.value);
+                                  }}
+                                  placeholder="English instructions..."
+                                  className="w-full px-2 py-1 rounded border border-slate-200 bg-white text-slate-900 leading-snug"
+                                />
+                              </td>
+                              <td className="py-1.5 px-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => removeMedication(index)}
+                                  className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded"
+                                  title="Remove row"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Advice Section with Advice List LOV Popup (matching Screenshots 2 & 3) */}
+                  <div className="border-2 border-indigo-200 rounded-xl overflow-hidden">
+                    <div className="bg-slate-100 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-slate-900 text-sm">Advice</span>
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-900">
+                          {selectedAdvicesForReport.length} Selected ({criteriaCategory.labelBn})
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAdviceLovOpen(true)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs"
+                        >
+                          <List className="w-3.5 h-3.5" />
+                          <span>Advice List (LOV)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => selectAllAdvices(true)}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold"
+                        >
+                          Auto-Select by Age
+                        </button>
+                        <button
+                          type="button"
+                          onClick={deselectAllAdvices}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-bold"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-3 space-y-2 bg-white">
+                      {selectedAdvicesForReport.length === 0 ? (
+                        <div className="text-center py-5 text-slate-500">
+                          No advice rows selected. Click{" "}
+                          <button
+                            type="button"
+                            onClick={() => setAdviceLovOpen(true)}
+                            className="text-emerald-700 font-bold hover:underline"
+                          >
+                            Advice List (LOV)
+                          </button>{" "}
+                          or{" "}
+                          <button
+                            type="button"
+                            onClick={() => selectAllAdvices(true)}
+                            className="text-indigo-700 font-bold hover:underline"
+                          >
+                            Auto-Select by Age
+                          </button>
+                          .
+                        </div>
+                      ) : (
+                        selectedAdvicesForReport.map((adv, idx) => (
+                          <div
+                            key={adv.adviceId}
+                            className="flex items-start gap-2 bg-cyan-50/70 border border-cyan-300 rounded-lg p-2"
+                          >
+                            <span className="font-mono font-bold text-[11px] text-cyan-950 bg-cyan-200/70 px-2 py-1 rounded shrink-0">
+                              {idx + 1}. {adv.adviceId}
+                            </span>
+                            <div className="flex-1 space-y-1">
+                              <input
+                                type="text"
+                                value={adv.adviceBangla}
+                                onChange={(e) =>
+                                  handleAdviceTextChange(adv.adviceId, e.target.value)
+                                }
+                                className="w-full px-2.5 py-1 rounded border border-cyan-200 bg-white text-slate-950 font-semibold text-xs"
+                              />
+                              <p className="text-[11px] text-slate-600 px-1">
+                                {adv.adviceEnglish}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setAdviceLovOpen(true)}
+                              className="p-1.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-sky-50 hover:text-sky-700 shrink-0"
+                              title="Pick another advice from Advice List (LOV)"
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => toggleAdviceSelection(adv.adviceId)}
+                              className="p-1.5 rounded text-rose-500 hover:bg-rose-50 hover:text-rose-700 shrink-0"
+                              title="Remove advice"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Additional Follow-up & Feeding Notes (Collapsible/Compact) */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-1">
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Feeding &amp; Nutritional Advice
+                      </label>
+                      <textarea
+                        rows={2}
+                        name="feedingAdvice"
+                        value={formData.feedingAdvice || ""}
+                        onChange={handleInputChange}
+                        placeholder="EBF / EBM feeding instructions..."
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Emergency Danger Signs / Referral Note
+                      </label>
+                      <textarea
+                        rows={2}
+                        name="instructions"
+                        value={formData.instructions}
+                        onChange={handleInputChange}
+                        placeholder="Emergency warning signs & follow-up instructions..."
+                        className="w-full px-3 py-1.5 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-800 mb-1">
+                        Next Follow-up Appointment
+                      </label>
+                      <input
+                        type="date"
+                        name="followUpDate"
+                        value={formData.followUpDate || ""}
+                        onChange={handleInputChange}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 font-semibold text-slate-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bottom Signatories (Register / Consultant) + << Save Report Exit Bar */}
+                  <div className="border-t-2 border-slate-200 pt-4 space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
+                      <div className="flex items-center gap-3">
+                        <label className="font-bold text-slate-800 w-24 shrink-0 text-right">
+                          Register
+                        </label>
+                        <input
+                          type="text"
+                          name="registerDoctor"
+                          value={formData.registerDoctor || ""}
+                          onChange={handleInputChange}
+                          placeholder="Medical Officer / Registrar Name"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900 font-medium"
+                        />
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <label className="font-bold text-slate-800 w-24 shrink-0 text-right">
+                          Consultant
+                        </label>
+                        <input
+                          type="text"
+                          name="consultantName"
+                          value={formData.consultantName || ""}
+                          onChange={handleInputChange}
+                          placeholder="Consultant Neonatologist Name"
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:ring-2 focus:ring-sky-500 text-slate-900 font-semibold"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep("step1")}
+                        className="px-4 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border-2 border-emerald-400 text-rose-700 font-black flex items-center gap-1.5"
+                        title="Back to Step1"
+                      >
+                        <ChevronsLeft className="w-4 h-4" />
+                        <span>Step1</span>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={handleSaveToOracle}
+                          disabled={loading}
+                          className="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold shadow-sm disabled:opacity-50 flex items-center gap-1.5"
+                        >
+                          <Save className="w-4 h-4" />
+                          <span>{loading ? "Saving..." : "Save"}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setViewMode("preview")}
+                          className="px-5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border-2 border-emerald-400 text-slate-950 font-extrabold flex items-center gap-1.5"
+                        >
+                          <Printer className="w-4 h-4 text-emerald-800" />
+                          <span>Report</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            window.location.href = "/";
+                          }}
+                          className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold shadow-sm"
+                        >
+                          Exit
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           /* ============================================================== */
@@ -1894,15 +2325,46 @@ export default function DischargeDashboard() {
                   </div>
 
                   <div>
-                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Birth Weight:</span>
-                    <span className="font-bold text-slate-900">{formData.birthWeight || "N/A"}</span>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">OFC (Adm / D/C):</span>
+                    <span className="font-bold text-slate-900">
+                      {formData.ofcAdm ? `${formData.ofcAdm} cm` : "N/A"} /{" "}
+                      {formData.ofcDc ? `${formData.ofcDc} cm` : "N/A"}
+                    </span>
                   </div>
                   <div>
-                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Discharge Weight:</span>
-                    <span className="font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-300 inline-block">{formData.dischargeWeight || "N/A"}</span>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Birth / Discharge Wt.:</span>
+                    <span className="font-bold text-slate-900">
+                      {formData.birthWeight ? `${formData.birthWeight} Kg` : "N/A"} →{" "}
+                      <span className="font-black text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-300">
+                        {formData.dischargeWeight ? `${formData.dischargeWeight} Kg` : "N/A"}
+                      </span>
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Delivery Date &amp; Hour:</span>
+                    <span className="font-bold text-slate-900">
+                      {formData.deliveryDate || "N/A"} {formData.deliveryHour ? `(${formData.deliveryHour})` : ""}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Age Comments / Address:</span>
+                    <span className="font-bold text-slate-900">
+                      {formData.ageComments || formData.age} • {formData.address || "Not Available"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Admitting Doctor:</span>
+                    <span className="font-bold text-slate-900">{formData.admittingDoctor || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Discharge Type &amp; Note:</span>
+                    <span className="font-bold text-slate-900">
+                      {formData.dischargeType || formData.conditionAtDischarge}
+                      {formData.dischargeNote ? ` — ${formData.dischargeNote}` : ""}
+                    </span>
                   </div>
                   <div className="md:col-span-2">
-                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Attending Consultant:</span>
+                    <span className="text-blue-900 font-black uppercase tracking-wider text-[10px] block">Consultant By:</span>
                     <span className="font-extrabold text-blue-950">{formData.consultantName}</span>
                   </div>
                 </div>
@@ -1975,24 +2437,30 @@ export default function DischargeDashboard() {
                   <table className="w-full text-left text-xs border-2 border-t-0 border-blue-900 rounded-b-xl overflow-hidden shadow-xs">
                     <thead className="bg-blue-100/80 border-b-2 border-blue-300">
                       <tr>
-                        <th className="py-2 px-3 font-black text-blue-950 border-r border-blue-200 w-8">#</th>
-                        <th className="py-2 px-3 font-black text-blue-950 border-r border-blue-200">Medicine &amp; Strength</th>
-                        <th className="py-2 px-3 font-black text-blue-950 border-r border-blue-200">Dose</th>
-                        <th className="py-2 px-3 font-black text-blue-950 border-r border-blue-200">Frequency</th>
-                        <th className="py-2 px-3 font-black text-blue-950 border-r border-blue-200">Duration</th>
-                        <th className="py-2 px-3 font-black text-blue-950">Instructions</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200 w-8">SL</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200">Medicine No</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200">Medicine Name</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200">Strength</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200 text-center">Qty.</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200">Duration</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950 border-r border-blue-200">Instructions (Bangla)</th>
+                        <th className="py-2 px-2.5 font-black text-blue-950">Instructions (English)</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-blue-100 bg-white">
                       {formData.medications.map((med, idx) => (
-                        <tr key={med.id || idx} className={idx % 2 === 0 ? "bg-white" : "bg-blue-50/30"}>
-                          <td className="py-2 px-3 font-mono font-bold text-blue-800 border-r border-blue-100">{idx + 1}</td>
-                          <td className="py-2 px-3 font-extrabold text-blue-950 border-r border-blue-100">{med.name}</td>
-                          <td className="py-2 px-3 font-bold text-slate-900 border-r border-blue-100">{med.dosage}</td>
-                          <td className="py-2 px-3 font-bold text-slate-900 border-r border-blue-100">{med.frequency}</td>
-                          <td className="py-2 px-3 font-bold text-slate-800 border-r border-blue-100">{med.duration}</td>
-                          <td className="py-2 px-3 text-slate-800 font-medium text-[11px]">
-                            {med.instructions || med.instructionsBn || "—"}
+                        <tr key={`${med.id}-${idx}`} className={idx % 2 === 0 ? "bg-white" : "bg-blue-50/30"}>
+                          <td className="py-2 px-2.5 font-mono font-bold text-blue-800 border-r border-blue-100">{idx + 1}</td>
+                          <td className="py-2 px-2.5 font-mono text-[11px] font-bold text-slate-700 border-r border-blue-100">{med.id || "—"}</td>
+                          <td className="py-2 px-2.5 font-extrabold text-blue-950 border-r border-blue-100">{med.name}</td>
+                          <td className="py-2 px-2.5 font-bold text-slate-900 border-r border-blue-100">{med.strength || med.dosage || "—"}</td>
+                          <td className="py-2 px-2.5 font-mono font-bold text-center text-slate-900 border-r border-blue-100">{med.quantity ?? 1}</td>
+                          <td className="py-2 px-2.5 font-bold text-slate-800 border-r border-blue-100">{med.duration || "—"}</td>
+                          <td className="py-2 px-2.5 text-slate-900 font-semibold text-[11px] border-r border-blue-100">
+                            {med.instructionsBn || "—"}
+                          </td>
+                          <td className="py-2 px-2.5 text-slate-800 font-medium text-[11px]">
+                            {med.instructions || med.frequency || "—"}
                           </td>
                         </tr>
                       ))}
@@ -2116,20 +2584,24 @@ export default function DischargeDashboard() {
                 <div className="grid grid-cols-3 gap-8 pt-8 text-center text-xs">
                   <div>
                     <div className="border-t-2 border-slate-700 w-40 mx-auto mb-1.5"></div>
-                    <span className="font-bold text-slate-900 block">Medical Officer / Resident</span>
-                    <span className="text-[10px] text-slate-600 font-medium">NICU Department</span>
+                    <span className="font-bold text-slate-900 block">
+                      {formData.admittingDoctor || "Admitting Doctor"}
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-medium">Admitting Doctor</span>
                   </div>
 
                   <div>
                     <div className="border-t-2 border-slate-700 w-40 mx-auto mb-1.5"></div>
-                    <span className="font-bold text-slate-900 block">Senior Registrar</span>
-                    <span className="text-[10px] text-slate-600 font-medium">Pediatrics &amp; Neonatology</span>
+                    <span className="font-bold text-slate-900 block">
+                      {formData.registerDoctor || "Senior Registrar"}
+                    </span>
+                    <span className="text-[10px] text-slate-600 font-medium">Register / Medical Officer</span>
                   </div>
 
                   <div>
                     <div className="border-t-2 border-blue-900 w-44 mx-auto mb-1.5"></div>
                     <span className="font-black text-blue-950 block">{formData.consultantName}</span>
-                    <span className="text-[10px] text-blue-800 font-bold">Consultant Neonatologist &amp; Seal</span>
+                    <span className="text-[10px] text-blue-800 font-bold">Consultant By &amp; Seal</span>
                   </div>
                 </div>
               </div>
@@ -2401,6 +2873,18 @@ export default function DischargeDashboard() {
           </div>
         </div>
       )}
+      {/* LOV Modals: Medicine List & Advice List */}
+      <MedicineLovModal
+        open={medicineLovRowIndex !== null}
+        onClose={() => setMedicineLovRowIndex(null)}
+        onSelect={handleSelectMedicineFromLov}
+      />
+
+      <AdviceLovModal
+        open={adviceLovOpen}
+        onClose={() => setAdviceLovOpen(false)}
+        onSelect={handleSelectAdviceFromLov}
+      />
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   getBirthAgeCriteriaCategory,
   evaluatePatientAdvices,
 } from "@/lib/nicu-advice-criteria";
+import { MEDICINE_MASTER_CATALOG } from "@/lib/medicine-catalog";
 
 /**
  * Normalizes a database row (from either Oracle uppercase keys or Postgres lowercase keys)
@@ -125,6 +126,22 @@ function mapRowToDischargeSummary(
     return "";
   })();
 
+  const rawAgeComments = get("AGE_COMMENTS") || "";
+  const defaultAgeComments =
+    calculatedAgeDays >= 60
+      ? `${Math.round(calculatedAgeDays / 30)} months`
+      : `${calculatedAgeDays} days`;
+
+  const childGenderRaw = String(get("CHILD_GENDER") || get("GENDER") || "").trim().toUpperCase();
+  const normalizedChildGender =
+    childGenderRaw === "F" || childGenderRaw === "FEMALE"
+      ? "Female"
+      : childGenderRaw === "M" || childGenderRaw === "MALE"
+      ? "Male"
+      : childGenderRaw === "O" || childGenderRaw === "OTHER" || childGenderRaw === "AMBIGUOUS"
+      ? "Other"
+      : "";
+
   const summary: DischargeSummary = {
     id: admissionNo,
     admissionId: admissionNo,
@@ -133,36 +150,46 @@ function mapRowToDischargeSummary(
     guardianName: guardianStr,
     fatherName,
     motherName,
+    nationalId: get("NATIONAL_ID") || "",
+    address: get("ADDRESS") || "Not Available",
+    motherGender: get("MOTHER_GENDER") || "Female",
+    motherBloodGroup: get("MOTHER_BLOOD_GROUP") || get("BLOOD_GROUP") || "",
     dob,
     calculatedAgeDays,
     birthAgeCriteriaCategory: criteriaCategory.labelBn,
     age: patAge || `${calculatedAgeDays} Days`,
+    ageComments: rawAgeComments || defaultAgeComments,
     gender: normalizedGender,
+    childGender: normalizedChildGender || normalizedGender,
     bloodGroup: get("BLOOD_GROUP") || "",
+    childBloodGroup: get("CHILD_BLOOD_GROUP") || get("BLOOD_GROUP") || "",
     bedNo: get("BED_NO") || "",
     bedName: get("BED_NAME") || "",
     wardName: get("WARD_NO") || "NICU",
     department: "Department of Neonatology & Inpatient Pediatrics",
-    consultantName: get("CONSULTANT_NAME") || "",
+    admittingDoctor: get("ADMITTING_DOCTOR") || get("ADMITTING_DOC_DEFAULT") || "",
+    consultantName: get("CONSULTANT_BY") || get("CONSULTANT_NAME") || "",
+    registerDoctor: get("REGISTER_DOCTOR") || "",
     admissionDate: get("ADMISSION_DATE") || "",
     dischargeDate,
-    primaryDiagnosis: hasDischargeRecord ? diagnosis || get("CHIEF_COMPLAINT") || "" : "",
+    dischargeType: get("DISCHARGE_TYPE") || "Stable / Improved",
+    dischargeNote: get("DISCHARGE_NOTE") || "",
+    deliveryDate: get("DELIVERY_DATE") || dob || dischargeDate,
+    deliveryHour: get("DELIVERY_HOUR") || "",
+    chiefComplaint: hasDischargeRecord ? get("CHIEF_COMPLAINT") || "" : "",
+    primaryDiagnosis: hasDischargeRecord ? diagnosis || "" : "",
     secondaryDiagnosis: hasDischargeRecord ? get("CASE_SUMMARY") || "" : "",
     birthWeight: birthWeight !== null && birthWeight !== undefined && String(birthWeight).trim() !== ""
-      ? String(birthWeight).toLowerCase().includes("kg")
-        ? String(birthWeight)
-        : `${birthWeight} kg`
+      ? String(birthWeight).replace(/\s*kg$/i, "")
       : "",
     dischargeWeight: disWeight !== null && disWeight !== undefined && String(disWeight).trim() !== ""
-      ? String(disWeight).toLowerCase().includes("kg")
-        ? String(disWeight)
-        : `${disWeight} kg`
+      ? String(disWeight).replace(/\s*kg$/i, "")
       : "",
     ofcAdm: get("OFC_ADM") || "",
     ofcDc: get("OFC_DC") || "",
     hospitalCourse: hasDischargeRecord ? get("HP_TREATMENT") || "" : "",
     investigationSummary: hasDischargeRecord ? get("INVESTIGATION") || "" : "",
-    conditionAtDischarge: "Stable / Improved",
+    conditionAtDischarge: (get("DISCHARGE_TYPE") as DischargeSummary["conditionAtDischarge"]) || "Stable / Improved",
     feedingAdvice: hasDischargeRecord ? get("ADVICE") || "" : "",
     instructions: hasDischargeRecord ? get("REFERRAL_NOTE") || "" : "",
     followUpDate: calcFollowUpDate,
@@ -281,6 +308,59 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // 2b. Master Medicine List LOV endpoint (supports Oracle-style "%" wildcard & live text filter)
+  if (action === "medicines") {
+    const cleanQ = searchQuery.replace(/%/g, "").trim();
+    try {
+      if (dbStatus.mode === "postgres") {
+        const hasQ = cleanQ.length > 0;
+        const pgMeds = await executePostgresQuery<any>(
+          `SELECT medicine_no, medicine_name, default_strength, default_uom,
+                  default_qty, default_duration, default_inst_bn, default_inst_en
+           FROM ip_medicine_master
+           ${hasQ ? `WHERE medicine_name ILIKE $1 OR medicine_no ILIKE $1` : ""}
+           ORDER BY medicine_name ASC
+           LIMIT 100`,
+          hasQ ? [`%${cleanQ}%`] : []
+        );
+        if (pgMeds.rows && pgMeds.rows.length > 0) {
+          return NextResponse.json({
+            success: true,
+            source: "postgres",
+            providerLabel: getPostgresProviderLabel(),
+            data: pgMeds.rows.map((m: any) => ({
+              medicineNo: m.medicine_no,
+              medicineName: m.medicine_name,
+              strength: m.default_strength || "",
+              uom: m.default_uom || "",
+              quantity: Number(m.default_qty) || 1,
+              duration: m.default_duration || "",
+              instructionsBn: m.default_inst_bn || "",
+              instructionsEn: m.default_inst_en || "",
+            })),
+          });
+        }
+      }
+    } catch (medMasterErr) {
+      console.warn("Medicine master DB lookup fallback:", medMasterErr);
+    }
+
+    const filtered = cleanQ
+      ? MEDICINE_MASTER_CATALOG.filter(
+          (m) =>
+            m.medicineName.toLowerCase().includes(cleanQ.toLowerCase()) ||
+            m.medicineNo.toLowerCase().includes(cleanQ.toLowerCase())
+        )
+      : MEDICINE_MASTER_CATALOG;
+
+    return NextResponse.json({
+      success: true,
+      source: "fallback",
+      providerLabel: dbStatus.providerLabel,
+      data: filtered,
+    });
+  }
+
   // 3. Fetch Specific Admission Discharge Summary
   if (admissionId) {
     const cleanAdmNo = admissionId.trim();
@@ -295,8 +375,12 @@ export async function GET(request: NextRequest) {
              COALESCE(a.full_name, r.full_name, TRIM(COALESCE(r.first_name,'') || ' ' || COALESCE(r.last_name,''))) AS "PATIENT_NAME",
              r.fname AS "FATHER_NAME",
              r.mname AS "MOTHER_NAME",
+             r.national_id AS "NATIONAL_ID",
+             r.address AS "ADDRESS",
+             r.mother_gender AS "MOTHER_GENDER",
+             r.mother_blood_group AS "MOTHER_BLOOD_GROUP",
              TO_CHAR(r.dob, 'YYYY-MM-DD') AS "DOB",
-             COALESCE(d.pat_agedescribe, a.pat_age, (COALESCE(r.age_yy,0) || 'Y ' || COALESCE(r.age_mm,0) || 'M ' || COALESCE(r.age_dd,0) || 'D')) AS "PAT_AGE",
+             COALESCE(d.pat_agedescribe, a.pat_age, (COALESCE(r.age_yy,0) || ' Y ' || COALESCE(r.age_mm,0) || ' M ' || COALESCE(r.age_dd,0) || ' D')) AS "PAT_AGE",
              COALESCE(d.gender, a.gender, r.gender) AS "GENDER",
              COALESCE(d.blood_cgroup, r.blood_group, '') AS "BLOOD_GROUP",
              COALESCE(d.birth_weight, r.birth_weight) AS "BIRTH_WEIGHT",
@@ -308,7 +392,18 @@ export async function GET(request: NextRequest) {
              b.ward_no AS "WARD_NO",
              TO_CHAR(a.admission_dt, 'YYYY-MM-DD') AS "ADMISSION_DATE",
              TO_CHAR(COALESCE(d.discharge_date, CURRENT_DATE), 'YYYY-MM-DD') AS "DISCHARGE_DATE",
+             TO_CHAR(COALESCE(d.delivery_date, r.dob, CURRENT_DATE), 'YYYY-MM-DD') AS "DELIVERY_DATE",
+             d.delivery_hour AS "DELIVERY_HOUR",
+             d.discharge_type AS "DISCHARGE_TYPE",
+             d.discharge_note AS "DISCHARGE_NOTE",
+             d.admitting_doctor AS "ADMITTING_DOCTOR",
+             COALESCE(a.doc_name, a.primary_doctor) AS "ADMITTING_DOC_DEFAULT",
+             d.consultant_by AS "CONSULTANT_BY",
              COALESCE(d.primary_doctor, a.doc_name, a.primary_doctor) AS "CONSULTANT_NAME",
+             d.register_doctor AS "REGISTER_DOCTOR",
+             d.child_gender AS "CHILD_GENDER",
+             d.child_blood_group AS "CHILD_BLOOD_GROUP",
+             d.age_comments AS "AGE_COMMENTS",
              d.chief_complaint AS "CHIEF_COMPLAINT",
              d.hp_treatment AS "HP_TREATMENT",
              d.diagnosis AS "DIAGNOSIS",
@@ -784,18 +879,37 @@ export async function POST(request: NextRequest) {
       const dcDate = body.dischargeDate || new Date().toISOString().slice(0, 10);
       const admDate = body.admissionDate || new Date().toISOString().slice(0, 10);
       const dobVal = body.dob && /^\d{4}-\d{2}-\d{2}$/.test(body.dob) ? body.dob : null;
-      const doctor = (body.consultantName || "Attending Consultant").slice(0, 150);
-      const complaint = (body.primaryDiagnosis || "Routine Inpatient Discharge").slice(0, 2000);
-      const treatment = (body.hospitalCourse || "Standard inpatient care given").slice(0, 2000);
+      const deliveryDateVal =
+        body.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(body.deliveryDate)
+          ? body.deliveryDate
+          : dobVal;
+      const doctor = (body.consultantName || body.admittingDoctor || "Attending Consultant").slice(0, 150);
+      const admittingDoc = (body.admittingDoctor || doctor).slice(0, 150);
+      const consultantBy = (body.consultantName || "").slice(0, 150);
+      const registerDoc = (body.registerDoctor || "").slice(0, 150);
+      const complaint = (body.chiefComplaint || body.primaryDiagnosis || "").slice(0, 2000);
+      const treatment = (body.hospitalCourse || "").slice(0, 2000);
       const gender = body.gender === "Female" ? "F" : body.gender === "Other" ? "O" : "M";
+      const childGender = (body.childGender || body.gender || "").slice(0, 20);
+      const childBloodGroup = (body.childBloodGroup || body.bloodGroup || "").slice(0, 20);
       const summary = (body.secondaryDiagnosis || "").slice(0, 2000);
       const investigation = (body.investigationSummary || "").slice(0, 2000);
       const diagnosis = (body.primaryDiagnosis || "").slice(0, 2000);
       const ageDesc = (body.age || "").slice(0, 100);
+      const ageComments = (body.ageComments || "").slice(0, 150);
       const advice = (body.feedingAdvice || body.instructions || "").slice(0, 2000);
-      const bldCgroup = (body.bloodGroup || "").slice(0, 50);
-      const referral = (body.instructions || "Follow-up at Outpatient Clinic").slice(0, 2000);
+      const bldCgroup = (body.childBloodGroup || body.bloodGroup || "").slice(0, 50);
+      const referral = (body.instructions || "").slice(0, 2000);
+      const dischargeType = (body.dischargeType || body.conditionAtDischarge || "Stable / Improved").slice(0, 100);
+      const dischargeNote = (body.dischargeNote || "").slice(0, 2000);
+      const deliveryHour = (body.deliveryHour || "").slice(0, 30);
+      const ofcAdm = body.ofcAdm !== undefined && body.ofcAdm !== null ? String(body.ofcAdm).slice(0, 30) : null;
+      const ofcDc = body.ofcDc !== undefined && body.ofcDc !== null ? String(body.ofcDc).slice(0, 30) : null;
       const patMobile = (body.emergencyContact || "").slice(0, 30);
+      const nationalId = (body.nationalId || "").slice(0, 60);
+      const address = (body.address || "").slice(0, 500);
+      const motherGender = (body.motherGender || "").slice(0, 20);
+      const motherBloodGroup = (body.motherBloodGroup || "").slice(0, 20);
       const bedName = (body.bedName || cleanBedNo || "Inpatient Bed").slice(0, 150);
       const wardNo = (body.wardName || "NICU").slice(0, 30);
 
@@ -811,29 +925,38 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      // 2. Sync OP_REGISTRATION (patient demographics & parents)
+      // 2. Sync OP_REGISTRATION (patient demographics, NID, address & parents)
       await executePostgresQuery(
         `INSERT INTO op_registration (
-           reg_no, full_name, fname, mname, dob, gender, blood_group,
+           reg_no, full_name, fname, mname, national_id, address,
+           mother_gender, mother_blood_group, dob, gender, blood_group,
            pat_mobile, contact_phone, birth_weight, company_no
          ) VALUES (
-           $1, $2, $3, $4, $5::date, $6, $7, $8, $8, $9, '1'
+           $1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11, $12, $12, $13, '1'
          )
          ON CONFLICT (reg_no) DO UPDATE SET
-           full_name     = EXCLUDED.full_name,
-           fname         = COALESCE(NULLIF(EXCLUDED.fname, ''), op_registration.fname),
-           mname         = COALESCE(NULLIF(EXCLUDED.mname, ''), op_registration.mname),
-           dob           = COALESCE(EXCLUDED.dob, op_registration.dob),
-           gender        = COALESCE(NULLIF(EXCLUDED.gender, ''), op_registration.gender),
-           blood_group   = COALESCE(NULLIF(EXCLUDED.blood_group, ''), op_registration.blood_group),
-           pat_mobile    = COALESCE(NULLIF(EXCLUDED.pat_mobile, ''), op_registration.pat_mobile),
-           contact_phone = COALESCE(NULLIF(EXCLUDED.contact_phone, ''), op_registration.contact_phone),
-           birth_weight  = COALESCE(EXCLUDED.birth_weight, op_registration.birth_weight)`,
+           full_name          = EXCLUDED.full_name,
+           fname              = COALESCE(NULLIF(EXCLUDED.fname, ''), op_registration.fname),
+           mname              = COALESCE(NULLIF(EXCLUDED.mname, ''), op_registration.mname),
+           national_id        = COALESCE(NULLIF(EXCLUDED.national_id, ''), op_registration.national_id),
+           address            = COALESCE(NULLIF(EXCLUDED.address, ''), op_registration.address),
+           mother_gender      = COALESCE(NULLIF(EXCLUDED.mother_gender, ''), op_registration.mother_gender),
+           mother_blood_group = COALESCE(NULLIF(EXCLUDED.mother_blood_group, ''), op_registration.mother_blood_group),
+           dob                = COALESCE(EXCLUDED.dob, op_registration.dob),
+           gender             = COALESCE(NULLIF(EXCLUDED.gender, ''), op_registration.gender),
+           blood_group        = COALESCE(NULLIF(EXCLUDED.blood_group, ''), op_registration.blood_group),
+           pat_mobile         = COALESCE(NULLIF(EXCLUDED.pat_mobile, ''), op_registration.pat_mobile),
+           contact_phone      = COALESCE(NULLIF(EXCLUDED.contact_phone, ''), op_registration.contact_phone),
+           birth_weight       = COALESCE(EXCLUDED.birth_weight, op_registration.birth_weight)`,
         [
           cleanRegNo,
           body.patientName.trim().slice(0, 150),
           (body.fatherName || "").trim().slice(0, 150) || null,
           (body.motherName || "").trim().slice(0, 150) || null,
+          nationalId || null,
+          address || null,
+          motherGender || null,
+          motherBloodGroup || null,
           dobVal,
           gender,
           bldCgroup || null,
@@ -867,7 +990,7 @@ export async function POST(request: NextRequest) {
           cleanBedNo || null,
           admDate,
           isAdmitOnly ? null : dcDate,
-          doctor,
+          admittingDoc,
           body.patientName.trim().slice(0, 150),
           ageDesc || null,
           gender,
@@ -888,45 +1011,74 @@ export async function POST(request: NextRequest) {
 
       await executePostgresQuery(
         `INSERT INTO ip_nicupicudischarge (
-           admission_no, discharge_date, primary_doctor, chief_complaint,
-           hp_treatment, birth_weight, dis_weight, gender, case_summary,
-           investigation, diagnosis, treat_on_dis, pat_agedescribe,
-           advice, blood_cgroup, referral_note, company_no, entered_by, entry_timestamp
+           admission_no, discharge_date, delivery_date, delivery_hour,
+           discharge_type, discharge_note, primary_doctor, admitting_doctor,
+           consultant_by, register_doctor, chief_complaint, hp_treatment,
+           birth_weight, dis_weight, ofc_adm, ofc_dc, gender, child_gender,
+           child_blood_group, case_summary, investigation, diagnosis,
+           treat_on_dis, pat_agedescribe, age_comments, advice, blood_cgroup,
+           referral_note, company_no, entered_by, entry_timestamp
          ) VALUES (
-           $1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, '1', 'WEB_USER', NOW()
+           $1, $2::date, $3::date, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+           $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25,
+           $26, $27, $28, '1', 'WEB_USER', NOW()
          )
          ON CONFLICT (admission_no) DO UPDATE SET
-           discharge_date   = EXCLUDED.discharge_date,
-           primary_doctor   = EXCLUDED.primary_doctor,
-           chief_complaint  = EXCLUDED.chief_complaint,
-           hp_treatment     = EXCLUDED.hp_treatment,
-           birth_weight     = EXCLUDED.birth_weight,
-           dis_weight       = EXCLUDED.dis_weight,
-           gender           = EXCLUDED.gender,
-           case_summary     = EXCLUDED.case_summary,
-           investigation    = EXCLUDED.investigation,
-           diagnosis        = EXCLUDED.diagnosis,
-           treat_on_dis     = EXCLUDED.treat_on_dis,
-           pat_agedescribe  = EXCLUDED.pat_agedescribe,
-           advice           = EXCLUDED.advice,
-           blood_cgroup     = EXCLUDED.blood_cgroup,
-           referral_note    = EXCLUDED.referral_note,
-           updated_by       = 'WEB_USER',
-           update_timestamp = NOW()`,
+           discharge_date    = EXCLUDED.discharge_date,
+           delivery_date     = EXCLUDED.delivery_date,
+           delivery_hour     = EXCLUDED.delivery_hour,
+           discharge_type    = EXCLUDED.discharge_type,
+           discharge_note    = EXCLUDED.discharge_note,
+           primary_doctor    = EXCLUDED.primary_doctor,
+           admitting_doctor  = EXCLUDED.admitting_doctor,
+           consultant_by     = EXCLUDED.consultant_by,
+           register_doctor   = EXCLUDED.register_doctor,
+           chief_complaint   = EXCLUDED.chief_complaint,
+           hp_treatment      = EXCLUDED.hp_treatment,
+           birth_weight      = EXCLUDED.birth_weight,
+           dis_weight        = EXCLUDED.dis_weight,
+           ofc_adm           = EXCLUDED.ofc_adm,
+           ofc_dc            = EXCLUDED.ofc_dc,
+           gender            = EXCLUDED.gender,
+           child_gender      = EXCLUDED.child_gender,
+           child_blood_group = EXCLUDED.child_blood_group,
+           case_summary      = EXCLUDED.case_summary,
+           investigation     = EXCLUDED.investigation,
+           diagnosis         = EXCLUDED.diagnosis,
+           treat_on_dis      = EXCLUDED.treat_on_dis,
+           pat_agedescribe   = EXCLUDED.pat_agedescribe,
+           age_comments      = EXCLUDED.age_comments,
+           advice            = EXCLUDED.advice,
+           blood_cgroup      = EXCLUDED.blood_cgroup,
+           referral_note     = EXCLUDED.referral_note,
+           updated_by        = 'WEB_USER',
+           update_timestamp  = NOW()`,
         [
           cleanAdmNo,
           dcDate,
+          deliveryDateVal,
+          deliveryHour || null,
+          dischargeType,
+          dischargeNote || null,
           doctor,
+          admittingDoc,
+          consultantBy || null,
+          registerDoc || null,
           complaint,
           treatment,
           birthWeightNum,
           disWeightNum,
+          ofcAdm,
+          ofcDc,
           gender,
+          childGender || null,
+          childBloodGroup || null,
           summary,
           investigation,
           diagnosis,
           medicationsJson.slice(0, 2000),
           ageDesc || "Neonate",
+          ageComments || null,
           advice,
           bldCgroup || "O+",
           referral,
