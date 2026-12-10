@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyOtp, markDeviceVerified } from "@/lib/auth-devices";
+import { verifyOtp, verifySignedOtpToken, markDeviceVerified } from "@/lib/auth-devices";
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,7 +13,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const verification = verifyOtp(username, otp);
+    const otpCookie = request.cookies.get("emr_otp_challenge")?.value;
+    const verification =
+      verifySignedOtpToken(otpCookie, username, otp) ?? verifyOtp(username, otp);
     if (!verification.valid) {
       return NextResponse.json(
         { success: false, error: verification.error || "Invalid OTP code." },
@@ -52,6 +54,9 @@ export async function POST(request: NextRequest) {
     const isLocalhost =
       request.headers.get("host")?.includes("localhost") ||
       request.nextUrl.hostname === "localhost";
+
+    // Clear one-time OTP challenge cookie
+    response.cookies.delete("emr_otp_challenge");
 
     // Set EMR Session Cookie
     response.cookies.set({

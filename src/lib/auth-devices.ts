@@ -1,4 +1,5 @@
 // Helper module for Device verification and OTP management
+import crypto from "crypto";
 
 export interface UserContact {
   email: string;
@@ -25,9 +26,80 @@ const globalForAuth = globalThis as unknown as {
 const otpStore: Map<string, OtpEntry> = globalForAuth.otpStore || new Map<string, OtpEntry>();
 const verifiedDevices: Set<string> = globalForAuth.verifiedDevices || new Set<string>();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForAuth.otpStore = otpStore;
-  globalForAuth.verifiedDevices = verifiedDevices;
+globalForAuth.otpStore = otpStore;
+globalForAuth.verifiedDevices = verifiedDevices;
+
+function getOtpSigningKey(): Buffer {
+  const rawSecret =
+    process.env.OTP_SECRET ||
+    process.env.DATABASE_URL ||
+    "nicu-discharge-emr-otp-signing-key";
+  return crypto.createHash("sha256").update(rawSecret).digest();
+}
+
+/**
+ * Create a stateless HMAC-signed OTP challenge token (for serverless hosts like Vercel/Netlify)
+ */
+export function createSignedOtpToken(username: string, code: string, expiresAt: number): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      u: username.toLowerCase().trim(),
+      c: code.trim(),
+      e: expiresAt,
+    })
+  ).toString("base64url");
+
+  const sig = crypto.createHmac("sha256", getOtpSigningKey()).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+/**
+ * Verify a stateless HMAC-signed OTP challenge token
+ */
+export function verifySignedOtpToken(
+  token: string | undefined,
+  username: string,
+  inputCode: string
+): { valid: boolean; error?: string } | null {
+  if (!token) return null;
+
+  const parts = token.split(".");
+  if (parts.length !== 2) {
+    return { valid: false, error: "Invalid OTP session. Please request a new OTP." };
+  }
+
+  const [payload, sig] = parts;
+  const expectedSig = crypto
+    .createHmac("sha256", getOtpSigningKey())
+    .update(payload)
+    .digest("base64url");
+
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return { valid: false, error: "Invalid OTP session. Please request a new OTP." };
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      u: string;
+      c: string;
+      e: number;
+    };
+
+    if (parsed.u !== username.toLowerCase().trim()) {
+      return { valid: false, error: "OTP does not match this user. Please request a new OTP." };
+    }
+    if (Date.now() > parsed.e) {
+      return { valid: false, error: "The OTP code has expired. Please request a new one." };
+    }
+    if (parsed.c !== inputCode.trim()) {
+      return { valid: false, error: "Invalid OTP code. Please verify the code and try again." };
+    }
+    return { valid: true };
+  } catch {
+    return { valid: false, error: "Invalid OTP session. Please request a new OTP." };
+  }
 }
 
 /**
@@ -100,7 +172,10 @@ export function markDeviceVerified(username: string, deviceId: string): void {
 /**
  * Generate a new 6-digit numeric OTP code and store it with 5-minute validity
  */
-export function generateOtp(username: string, method: "email" | "phone"): { code: string; destination: string; maskedDestination: string } {
+export function generateOtp(
+  username: string,
+  method: "email" | "phone"
+): { code: string; destination: string; maskedDestination: string; expiresAt: number } {
   const contacts = getUserContacts(username);
   const destination = method === "email" ? contacts.email : contacts.phone;
   const maskedDestination = method === "email" ? contacts.maskedEmail : contacts.maskedPhone;
@@ -117,7 +192,7 @@ export function generateOtp(username: string, method: "email" | "phone"): { code
     attempts: 0,
   });
 
-  return { code, destination, maskedDestination };
+  return { code, destination, maskedDestination, expiresAt };
 }
 
 /**

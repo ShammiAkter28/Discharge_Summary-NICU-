@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateOtp, getUserContacts } from "@/lib/auth-devices";
+import { createSignedOtpToken, generateOtp } from "@/lib/auth-devices";
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,11 +20,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { code, maskedDestination, destination } = generateOtp(username, method);
+    const { code, maskedDestination, destination, expiresAt } = generateOtp(username, method);
+    const challengeToken = createSignedOtpToken(username, code, expiresAt);
 
     console.log(`[AUTH OTP] Generated OTP for user "${username}" via ${method} to ${destination}: [${code}]`);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: `OTP sent successfully to ${maskedDestination}`,
       method,
@@ -32,6 +33,22 @@ export async function POST(request: NextRequest) {
       // Provide demo/preview OTP so user can test immediately in the hospital demo environment
       demoOtpCode: code,
     });
+
+    const isLocalhost =
+      request.headers.get("host")?.includes("localhost") ||
+      request.nextUrl.hostname === "localhost";
+
+    response.cookies.set({
+      name: "emr_otp_challenge",
+      value: challengeToken,
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production" && !isLocalhost,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 60 * 5,
+    });
+
+    return response;
   } catch (error: any) {
     console.error("OTP send error:", error);
     return NextResponse.json(
