@@ -35,6 +35,7 @@ import {
   ChevronsRight,
   ChevronsLeft,
   List,
+  Menu,
 } from "lucide-react";
 import {
   AdmittedPatientListItem,
@@ -50,6 +51,13 @@ import {
 } from "@/lib/nicu-advice-criteria";
 import { MedicineMasterItem } from "@/lib/medicine-catalog";
 import { MedicineLovModal, AdviceLovModal } from "@/components/DischargeLovModals";
+import { EmrSidebar, NavSectionId, SidebarCounts } from "@/components/EmrSidebar";
+import { SetupPanel } from "@/components/SetupViews";
+import {
+  AdmissionRegistrationView,
+  AdmittedRegistryView,
+} from "@/components/TransactionalViews";
+import { AdmissionRegisterReportView } from "@/components/ReportsViews";
 
 // Sample initial data representing a typical NICU case
 const sampleInitialData: DischargeSummary = {
@@ -161,6 +169,17 @@ const sampleInitialData: DischargeSummary = {
 
 export default function DischargeDashboard() {
   const [formData, setFormData] = useState<DischargeSummary>(sampleInitialData);
+  const [activeNav, setActiveNav] = useState<NavSectionId>("tx-discharge");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCounts, setSidebarCounts] = useState<SidebarCounts>({
+    beds: 6,
+    medicines: 24,
+    advices: 16,
+    users: 1,
+    admissions: 4,
+    discharges: 3,
+  });
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
   const [activeStep, setActiveStep] = useState<"step1" | "step2">("step1");
   const [medicineLovRowIndex, setMedicineLovRowIndex] = useState<number | null>(null);
@@ -217,6 +236,19 @@ export default function DischargeDashboard() {
     return getBirthAgeCriteriaCategory(ageInDays);
   }, [ageInDays]);
 
+  // Fetch summary counts for sidebar badges
+  const fetchSidebarCounts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/setup?entity=summary");
+      const json = await res.json();
+      if (json.success && json.data) {
+        setSidebarCounts(json.data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // Fetch all admitted patients list (or search matches)
   const fetchAdmittedPatients = useCallback(async (query = "") => {
     setSearchingList(true);
@@ -267,7 +299,8 @@ export default function DischargeDashboard() {
     }
     checkHealthAndAuth();
     fetchAdmittedPatients("");
-  }, [fetchAdmittedPatients]);
+    fetchSidebarCounts();
+  }, [fetchAdmittedPatients, fetchSidebarCounts]);
 
   // Live debounced search across all admitted patients when typing in top search box
   useEffect(() => {
@@ -677,6 +710,7 @@ export default function DischargeDashboard() {
         setFormData((prev) => ({ ...prev, hasDischargeRecord: true }));
         setLastLoadedAdmNo(formData.admissionId);
         fetchAdmittedPatients("");
+        fetchSidebarCounts();
         setStatusMessage({
           type: "success",
           text:
@@ -723,127 +757,150 @@ export default function DischargeDashboard() {
     window.print();
   };
 
+  // Sync sidebar nav selection with Discharge Edit vs Report view
+  const handleSelectNav = (id: NavSectionId) => {
+    setActiveNav(id);
+    if (id === "tx-discharge") {
+      setViewMode("edit");
+    } else if (id === "rpt-discharge") {
+      setViewMode("preview");
+    }
+  };
+
+  const navMeta: Record<NavSectionId, { group: string; groupColor: string; title: string }> = {
+    "setup-beds": { group: "SETUP", groupColor: "bg-amber-100 text-amber-800 border-amber-200", title: "Bed & Incubator Setup" },
+    "setup-medicines": { group: "SETUP", groupColor: "bg-amber-100 text-amber-800 border-amber-200", title: "Medicine Master Setup" },
+    "setup-advices": { group: "SETUP", groupColor: "bg-amber-100 text-amber-800 border-amber-200", title: "Advice Master Setup" },
+    "setup-users": { group: "SETUP", groupColor: "bg-amber-100 text-amber-800 border-amber-200", title: "User & Security Setup" },
+    "tx-admission": { group: "TRANSACTIONAL", groupColor: "bg-sky-100 text-sky-800 border-sky-200", title: "Patient Registration & Admission" },
+    "tx-discharge": { group: "TRANSACTIONAL", groupColor: "bg-sky-100 text-sky-800 border-sky-200", title: "NICU Discharge Summary" },
+    "tx-registry": { group: "TRANSACTIONAL", groupColor: "bg-sky-100 text-sky-800 border-sky-200", title: "Admitted Patient Registry" },
+    "rpt-discharge": { group: "REPORTS", groupColor: "bg-emerald-100 text-emerald-800 border-emerald-200", title: "NICU Discharge Summary Report" },
+    "rpt-register": { group: "REPORTS", groupColor: "bg-emerald-100 text-emerald-800 border-emerald-200", title: "Admission & Discharge Register" },
+  };
+  const activeMeta = navMeta[activeNav];
+  const isDischargeFlow = activeNav === "tx-discharge" || activeNav === "rpt-discharge";
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans antialiased">
-      {/* Top Application Bar (Hidden in Print) */}
-      <header className="no-print bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-50 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
-              <Baby className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-base tracking-tight text-white">
-                  Inpatient EMR
-                </span>
-                <span className="px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider bg-sky-500/20 text-sky-300 rounded border border-sky-400/30">
-                  NICU / PICU
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 hidden sm:block">
-                Discharge Summary (NICU) &amp; Birth Age Bangla Advice Module
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-gradient-to-br from-slate-100 via-slate-50 to-sky-50/40 text-slate-900 flex font-sans antialiased">
+      {/* Left Side Panel (Setup / Transactional / Reports) */}
+      <EmrSidebar
+        activeNav={activeNav}
+        onSelectNav={handleSelectNav}
+        counts={sidebarCounts}
+        dbStatus={dbStatus}
+        dbProviderLabel={dbProviderLabel}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={() => setSidebarCollapsed((c) => !c)}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+      />
 
-          {/* Center: DB Status & Active Tables Indicator */}
-          <div className="hidden md:flex items-center gap-2 text-xs bg-slate-800/80 px-3 py-1.5 rounded-full border border-slate-700">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Database className="w-3.5 h-3.5 text-sky-400" />
-              <span>{dbProviderLabel}:</span>
-            </span>
-            {dbStatus === "online" ? (
-              <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                {dbMode === "offline" ? "Local Offline Storage Active" : "Connected (7 Tables Active)"}
-              </span>
-            ) : dbStatus === "offline" ? (
-              <span className="inline-flex items-center gap-1 text-rose-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-rose-400"></span>
-                Disconnected
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 text-amber-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
-                Checking...
-              </span>
-            )}
-          </div>
-
-          {/* Right Action Buttons */}
-          <div className="flex items-center gap-3">
-            {currentUser && (
-              <div className="hidden lg:flex items-center gap-2 text-xs text-slate-300 border-r border-slate-700 pr-3">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                <span className="font-semibold text-white">{currentUser.username}</span>
-                <span className="text-[10px] uppercase bg-slate-800 px-1.5 py-0.5 rounded text-slate-400">
-                  {currentUser.role}
-                </span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setViewMode(viewMode === "edit" ? "preview" : "edit")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                viewMode === "preview"
-                  ? "bg-sky-600 text-white shadow-md shadow-sky-600/30"
-                  : "bg-slate-800 text-slate-200 hover:bg-slate-700 border border-slate-700"
-              }`}
-            >
-              {viewMode === "edit" ? (
-                <>
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Preview Discharge Summary (NICU)</span>
-                </>
-              ) : (
-                <>
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Discharge Form</span>
-                </>
-              )}
-            </button>
-
-            {viewMode === "preview" && (
+      {/* Right Workspace Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Sleek Workspace Top Header (Hidden in Print) */}
+        <header className="no-print bg-white/90 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-40 shadow-2xs">
+          <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={handlePrint}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all"
+                onClick={() => setMobileSidebarOpen(true)}
+                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
+                aria-label="Open Navigation Menu"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Document</span>
+                <Menu className="w-5 h-5" />
               </button>
-            )}
 
-            <button
-              type="button"
-              onClick={handleSaveToOracle}
-              disabled={loading}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-md shadow-sky-600/20 disabled:opacity-50 transition-all"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{loading ? "Saving..." : "Save Record"}</span>
-            </button>
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border shrink-0 ${activeMeta.groupColor}`}
+                >
+                  {activeMeta.group}
+                </span>
+                <span className="text-slate-300 font-light">/</span>
+                <h1 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                  {activeMeta.title}
+                </h1>
+              </div>
+            </div>
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg"
-              title="Sign Out"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
+            {/* Context-Aware Action Buttons */}
+            <div className="flex items-center gap-2 shrink-0">
+              {isDischargeFlow && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectNav(
+                        activeNav === "rpt-discharge" ? "tx-discharge" : "rpt-discharge"
+                      )
+                    }
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      activeNav === "rpt-discharge"
+                        ? "bg-sky-600 text-white shadow-sm"
+                        : "bg-slate-100 text-slate-800 hover:bg-slate-200 border border-slate-200"
+                    }`}
+                  >
+                    {activeNav === "rpt-discharge" ? (
+                      <>
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Edit Form</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Report Preview</span>
+                      </>
+                    )}
+                  </button>
+
+                  {activeNav === "rpt-discharge" && (
+                    <button
+                      type="button"
+                      onClick={handlePrint}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-all"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print / PDF</span>
+                    </button>
+                  )}
+
+                  {activeNav === "tx-discharge" && (
+                    <button
+                      type="button"
+                      onClick={handleSaveToOracle}
+                      disabled={loading}
+                      className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-500 hover:to-indigo-500 text-white shadow-sm disabled:opacity-50 transition-all"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>{loading ? "Saving..." : "Save Record"}</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {activeNav === "rpt-register" && (
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Register</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-1 w-full">
+        {/* Main Workspace Container */}
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex-1 w-full">
         {/* Status Alert Notification */}
         {statusMessage && (
           <div
-            className={`no-print mb-6 p-4 rounded-xl text-sm flex items-start justify-between border shadow-sm transition-all ${
+            className={`no-print mb-5 p-4 rounded-xl text-sm flex items-start justify-between border shadow-sm transition-all ${
               statusMessage.type === "success"
                 ? "bg-emerald-50 text-emerald-900 border-emerald-200"
                 : statusMessage.type === "error"
@@ -870,6 +927,75 @@ export default function DischargeDashboard() {
           </div>
         )}
 
+        {/* ===== SETUP VIEWS ===== */}
+        {activeNav === "setup-beds" && (
+          <SetupPanel entity="beds" onDataChanged={fetchSidebarCounts} />
+        )}
+        {activeNav === "setup-medicines" && (
+          <SetupPanel entity="medicines" onDataChanged={fetchSidebarCounts} />
+        )}
+        {activeNav === "setup-advices" && (
+          <SetupPanel entity="advices" onDataChanged={fetchSidebarCounts} />
+        )}
+        {activeNav === "setup-users" && (
+          <SetupPanel entity="users" onDataChanged={fetchSidebarCounts} />
+        )}
+
+        {/* ===== TRANSACTIONAL: PATIENT REGISTRATION & ADMISSION ===== */}
+        {activeNav === "tx-admission" && (
+          <AdmissionRegistrationView
+            admittedPatients={admittedPatients}
+            onPatientAdmitted={(admNo) => {
+              fetchAdmittedPatients("");
+              fetchSidebarCounts();
+              setSearchAdmId(admNo);
+            }}
+            onOpenDischarge={async (admNo) => {
+              await handleSearchFromOracle(admNo);
+              handleSelectNav("tx-discharge");
+            }}
+            onRefresh={() => {
+              fetchAdmittedPatients("");
+              fetchSidebarCounts();
+            }}
+          />
+        )}
+
+        {/* ===== TRANSACTIONAL: ADMITTED PATIENT REGISTRY ===== */}
+        {activeNav === "tx-registry" && (
+          <AdmittedRegistryView
+            admittedPatients={admittedPatients}
+            bedCount={sidebarCounts.beds}
+            onOpenDischarge={async (admNo) => {
+              await handleSearchFromOracle(admNo);
+              handleSelectNav("tx-discharge");
+            }}
+            onOpenReport={async (admNo) => {
+              await handleSearchFromOracle(admNo);
+              handleSelectNav("rpt-discharge");
+            }}
+            onNewAdmission={() => handleSelectNav("tx-admission")}
+            onRefresh={() => {
+              fetchAdmittedPatients("");
+              fetchSidebarCounts();
+            }}
+          />
+        )}
+
+        {/* ===== REPORTS: ADMISSION & DISCHARGE REGISTER ===== */}
+        {activeNav === "rpt-register" && (
+          <AdmissionRegisterReportView
+            admittedPatients={admittedPatients}
+            onOpenDischargeReport={async (admNo) => {
+              await handleSearchFromOracle(admNo);
+              handleSelectNav("rpt-discharge");
+            }}
+          />
+        )}
+
+        {/* ===== TRANSACTIONAL (NICU DISCHARGE SUMMARY) & REPORT (NICU DISCHARGE REPORT) ===== */}
+        {isDischargeFlow && (
+          <>
         {/* Search ALL Admitted Patients & Defined Tables Bar (Hidden in Print) */}
         <section className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-6">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -2180,7 +2306,7 @@ export default function DischargeDashboard() {
 
                         <button
                           type="button"
-                          onClick={() => setViewMode("preview")}
+                          onClick={() => handleSelectNav("rpt-discharge")}
                           className="px-5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border-2 border-emerald-400 text-slate-950 font-extrabold flex items-center gap-1.5"
                         >
                           <Printer className="w-4 h-4 text-emerald-800" />
@@ -2220,7 +2346,7 @@ export default function DischargeDashboard() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setViewMode("edit")}
+                  onClick={() => handleSelectNav("tx-discharge")}
                   className="px-3.5 py-1.5 bg-white border border-blue-300 rounded-lg text-blue-900 font-bold hover:bg-blue-100 transition-colors"
                 >
                   Back to Edit Form
@@ -2608,7 +2734,10 @@ export default function DischargeDashboard() {
             </div>
           </div>
         )}
-      </main>
+          </>
+        )}
+        </main>
+      </div>
 
       {/* Register & Admit New Patient Modal */}
       {showAdmitModal && (
