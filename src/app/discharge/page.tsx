@@ -578,10 +578,10 @@ export default function DischargeDashboard() {
   // Register & Admit a new patient into OP_REGISTRATION + IP_ADMISSION + IP_BED
   const handleRegisterAndAdmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAdmissionForm.admissionId.trim() || !newAdmissionForm.patientName.trim()) {
+    if (!newAdmissionForm.patientName.trim()) {
       setStatusMessage({
         type: "error",
-        text: "Admission No and Patient Name are required to register & admit a patient.",
+        text: "Patient Full Name is required to register & admit a patient.",
       });
       return;
     }
@@ -591,7 +591,7 @@ export default function DischargeDashboard() {
       const payload = {
         action: "admit",
         admissionId: newAdmissionForm.admissionId.trim(),
-        regNo: newAdmissionForm.regNo.trim() || `REG-${newAdmissionForm.admissionId.trim()}`,
+        regNo: newAdmissionForm.regNo.trim(),
         patientName: newAdmissionForm.patientName.trim(),
         motherName: newAdmissionForm.motherName.trim(),
         fatherName: newAdmissionForm.fatherName.trim(),
@@ -2636,13 +2636,15 @@ export default function DischargeDashboard() {
             <form onSubmit={handleRegisterAndAdmit} className="p-6 space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Admission No (IP_ADMISSION) *
+                  <label className="flex items-center justify-between font-semibold text-slate-700 mb-1">
+                    <span>Admission No (IP_ADMISSION)</span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                      Auto (prc_build_pk)
+                    </span>
                   </label>
                   <input
                     type="text"
-                    required
-                    placeholder="e.g. IP-2026-101"
+                    placeholder="Auto-generated if empty (A...)"
                     value={newAdmissionForm.admissionId}
                     onChange={(e) =>
                       setNewAdmissionForm((p) => ({ ...p, admissionId: e.target.value }))
@@ -2651,12 +2653,15 @@ export default function DischargeDashboard() {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Registration No (OP_REGISTRATION)
+                  <label className="flex items-center justify-between font-semibold text-slate-700 mb-1">
+                    <span>Registration No (OP_REGISTRATION)</span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                      Auto (prc_build_pk)
+                    </span>
                   </label>
                   <input
                     type="text"
-                    placeholder="Auto-generated if empty"
+                    placeholder="Auto-generated if empty (R...)"
                     value={newAdmissionForm.regNo}
                     onChange={(e) =>
                       setNewAdmissionForm((p) => ({ ...p, regNo: e.target.value }))

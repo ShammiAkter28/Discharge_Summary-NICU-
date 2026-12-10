@@ -361,6 +361,59 @@ export async function GET(request: NextRequest) {
     });
   }
 
+  // 2c. Generate Primary Key via PostgreSQL prc_build_pk on demand
+  if (action === "generate-pk") {
+    const kind = (searchParams.get("kind") || "both").toLowerCase();
+    const companyNo = (searchParams.get("companyNo") || "1").trim() || "1";
+    const yrmnFlag = (searchParams.get("yrmnFlag") || "Y").toUpperCase() === "N" ? "N" : "Y";
+
+    const fallbackPk = (prefix: string) => {
+      const now = new Date();
+      const yymm =
+        String(now.getUTCFullYear()).slice(-2) +
+        String(now.getUTCMonth() + 1).padStart(2, "0");
+      const comp = companyNo.padStart(2, "0");
+      const rnd = String(Math.floor(100000 + Math.random() * 899999));
+      return yrmnFlag === "Y" ? `${prefix}${yymm}${comp}${rnd}` : `${prefix}${comp}${rnd}`;
+    };
+
+    try {
+      if (dbStatus.mode === "postgres") {
+        let admissionNo: string | undefined;
+        let regNo: string | undefined;
+        if (kind === "admission" || kind === "both") {
+          const r = await executePostgresQuery<{ pk: string }>(
+            `SELECT prc_build_pk(NULL, 'seq_ip_admission', 'A', $1, $2) AS pk`,
+            [companyNo, yrmnFlag]
+          );
+          admissionNo = r.rows?.[0]?.pk;
+        }
+        if (kind === "registration" || kind === "both") {
+          const r = await executePostgresQuery<{ pk: string }>(
+            `SELECT prc_build_pk(NULL, 'seq_op_registration', 'R', $1, $2) AS pk`,
+            [companyNo, yrmnFlag]
+          );
+          regNo = r.rows?.[0]?.pk;
+        }
+        return NextResponse.json({
+          success: true,
+          source: "postgres",
+          admissionNo,
+          regNo,
+        });
+      }
+    } catch (pkErr: any) {
+      console.warn("prc_build_pk call failed, using fallback PK:", pkErr);
+    }
+
+    return NextResponse.json({
+      success: true,
+      source: "fallback",
+      admissionNo: kind === "admission" || kind === "both" ? fallbackPk("A") : undefined,
+      regNo: kind === "registration" || kind === "both" ? fallbackPk("R") : undefined,
+    });
+  }
+
   // 3. Fetch Specific Admission Discharge Summary
   if (admissionId) {
     const cleanAdmNo = admissionId.trim();
@@ -848,18 +901,51 @@ export async function POST(request: NextRequest) {
     const body: DischargeSummary & { action?: "admit" | "discharge" } = await request.json();
     const isAdmitOnly = body.action === "admit";
 
-    if (!body.admissionId || !body.patientName) {
+    if (!body.patientName || (!isAdmitOnly && !body.admissionId)) {
       return NextResponse.json(
         {
           success: false,
-          error: "Admission ID and Patient Name are required fields.",
+          error: isAdmitOnly
+            ? "Patient Name is required."
+            : "Admission ID and Patient Name are required fields.",
         },
         { status: 400 }
       );
     }
 
-    const cleanAdmNo = body.admissionId.trim();
-    const cleanRegNo = (body.regNo || `REG-${cleanAdmNo}`).trim().slice(0, 30);
+    const dbStatus = await resolveDatabaseHealth();
+
+    const generateFallbackPk = (prefix: string) => {
+      const now = new Date();
+      const yymm =
+        String(now.getUTCFullYear()).slice(-2) +
+        String(now.getUTCMonth() + 1).padStart(2, "0");
+      const seq = String(Date.now()).slice(-6);
+      return `${prefix}${yymm}01${seq}`;
+    };
+
+    let cleanAdmNo = (body.admissionId || "").trim();
+    let cleanRegNo = (body.regNo || "").trim().slice(0, 30);
+
+    // Auto-generate Admission No & Registration No via PostgreSQL prc_build_pk when blank
+    if (dbStatus.mode === "postgres") {
+      if (!cleanAdmNo) {
+        const admPkRes = await executePostgresQuery<{ pk: string }>(
+          `SELECT prc_build_pk(NULL, 'seq_ip_admission', 'A', '1', 'Y') AS pk`
+        );
+        cleanAdmNo = (admPkRes.rows?.[0]?.pk || generateFallbackPk("A")).trim();
+      }
+      if (!cleanRegNo) {
+        const regPkRes = await executePostgresQuery<{ pk: string }>(
+          `SELECT prc_build_pk(NULL, 'seq_op_registration', 'R', '1', 'Y') AS pk`
+        );
+        cleanRegNo = (regPkRes.rows?.[0]?.pk || generateFallbackPk("R")).trim().slice(0, 30);
+      }
+    } else {
+      if (!cleanAdmNo) cleanAdmNo = generateFallbackPk("A");
+      if (!cleanRegNo) cleanRegNo = generateFallbackPk("R").slice(0, 30);
+    }
+
     const cleanBedNo = (body.bedNo || "").trim().slice(0, 30);
     const birthWeightNum = body.birthWeight
       ? parseFloat(body.birthWeight.replace(/[^0-9.]/g, "")) || null
@@ -871,8 +957,6 @@ export async function POST(request: NextRequest) {
       body.medications && body.medications.length > 0
         ? JSON.stringify(body.medications)
         : "";
-
-    const dbStatus = await resolveDatabaseHealth();
 
     // --- POSTGRES (Neon / Local Postgres) ---
     if (dbStatus.mode === "postgres") {
@@ -1314,6 +1398,7 @@ export async function POST(request: NextRequest) {
     // --- OFFLINE LOCAL STORE ---
     saveOfflineDischarge({
       ...body,
+      admissionId: cleanAdmNo,
       regNo: cleanRegNo,
       hasDischargeRecord: !isAdmitOnly,
     });

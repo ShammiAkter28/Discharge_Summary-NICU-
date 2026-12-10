@@ -156,3 +156,92 @@ ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS child_gender VARCHAR(2
 ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS child_blood_group VARCHAR(20);
 ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS age_comments VARCHAR(150);
 ALTER TABLE ip_nicupicudischarge ADD COLUMN IF NOT EXISTS register_doctor VARCHAR(150);
+
+-- 10. PRC_BUILD_PK (Sequence-based Primary Key Builder — Oracle AUTHID CURRENT_USER equivalent)
+CREATE OR REPLACE FUNCTION prc_build_pk (
+    p_schemaname     IN     TEXT,
+    p_sequencename   IN     TEXT,
+    p_prefix         IN     TEXT,
+    p_company_no     IN     TEXT,
+    p_yrmnflag       IN     TEXT DEFAULT 'Y',
+    p_pk                OUT TEXT
+) RETURNS TEXT
+LANGUAGE plpgsql
+SECURITY INVOKER
+AS $$
+DECLARE
+    v_sequence_exist   BOOLEAN := FALSE;
+    v_last_val         BIGINT;
+    v_max_val          BIGINT;
+    v_sql_stmt         TEXT;
+    v_seq_number       BIGINT;
+    v_target_schema    TEXT;
+    v_target_seq       TEXT;
+    v_company_padded   TEXT;
+    v_next_length      INT := 6;
+    v_yymm             TEXT;
+BEGIN
+    -- Default to current_schema() if p_schemaname is NULL or blank
+    v_target_schema :=
+        COALESCE(NULLIF(BTRIM(p_schemaname), ''), current_schema());
+    -- Normalize sequence name (PostgreSQL unquoted identifiers fold to lowercase)
+    v_target_seq := LOWER(BTRIM(p_sequencename));
+
+    IF COALESCE(LENGTH(v_target_seq), 0) = 0 OR LENGTH(v_target_seq) > 63 THEN
+        RAISE NOTICE 'Invalid sequence name length (%). Must be between 1 and 63 characters.',
+            COALESCE(LENGTH(v_target_seq), 0);
+        p_pk := NULL;
+        RETURN;
+    END IF;
+
+    -- Check if the sequence exists in the target schema and inspect sizing
+    SELECT TRUE, s.last_value, s.max_value
+      INTO v_sequence_exist, v_last_val, v_max_val
+      FROM pg_catalog.pg_sequences s
+     WHERE s.schemaname = v_target_schema
+       AND s.sequencename = v_target_seq;
+
+    IF COALESCE(v_sequence_exist, FALSE) THEN
+        IF COALESCE(LENGTH(v_last_val::TEXT), 0) > 6
+           AND LENGTH(v_max_val::TEXT) > 6 THEN
+            v_next_length := LENGTH(v_last_val::TEXT);
+        ELSE
+            v_next_length := 6;
+        END IF;
+    ELSE
+        -- Create cycling sequence (1..999999) if it does not exist yet
+        v_sql_stmt := format(
+            'CREATE SEQUENCE IF NOT EXISTS %I.%I START WITH 1 INCREMENT BY 1 MINVALUE 1 MAXVALUE 999999 CACHE 1 CYCLE',
+            v_target_schema,
+            v_target_seq
+        );
+        EXECUTE v_sql_stmt;
+        v_next_length := 6;
+    END IF;
+
+    -- Fetch next sequence value
+    v_sql_stmt := format(
+        'SELECT nextval(%L)',
+        format('%I.%I', v_target_schema, v_target_seq)
+    );
+    EXECUTE v_sql_stmt INTO v_seq_number;
+
+    -- Format company number (2 chars, left-padded with '0', default '1')
+    v_company_padded :=
+        LPAD(COALESCE(NULLIF(BTRIM(p_company_no), ''), '1'), 2, '0');
+
+    -- Format YYMM (equivalent to Oracle 'RRMM')
+    v_yymm := TO_CHAR(clock_timestamp() AT TIME ZONE 'UTC', 'YYMM');
+
+    IF COALESCE(p_yrmnflag, 'Y') = 'Y' THEN
+        p_pk := COALESCE(p_prefix, '')
+             || v_yymm
+             || v_company_padded
+             || LPAD(v_seq_number::TEXT, v_next_length, '0');
+    ELSE
+        p_pk := COALESCE(p_prefix, '')
+             || v_company_padded
+             || LPAD(v_seq_number::TEXT, v_next_length, '0');
+    END IF;
+END;
+$$;
