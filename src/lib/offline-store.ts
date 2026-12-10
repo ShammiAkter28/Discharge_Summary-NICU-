@@ -254,24 +254,55 @@ function ensureStoreFile(): Record<string, DischargeSummary> {
 export function getOfflineDischargeByAdmission(admissionId: string): DischargeSummary | null {
   const store = ensureStoreFile();
   const key = admissionId.trim().toUpperCase();
-  return store[key] || null;
+  if (store[key]) return store[key];
+  // Also allow lookup by Registration No
+  const byReg = Object.values(store).find(
+    (d) => d.regNo && d.regNo.trim().toUpperCase() === key
+  );
+  return byReg || null;
 }
 
-export function listOfflineDischarges() {
+export function listOfflineDischarges(searchQuery?: string) {
   const store = ensureStoreFile();
-  return Object.values(store).map((d) => ({
+  const q = (searchQuery || "").trim().toLowerCase();
+  const all = Object.values(store).map((d) => ({
     ADMISSION_NO: d.admissionId,
     REG_NO: d.regNo || "",
     PATIENT_NAME: d.patientName,
+    MOTHER_NAME: d.motherName || "",
+    FATHER_NAME: d.fatherName || "",
     PAT_AGE: d.age,
     DOB: d.dob || "",
-    GENDER: d.gender === "Female" ? "F" : "M",
-    DIAGNOSIS: d.primaryDiagnosis,
+    GENDER: d.gender === "Female" ? "F" : d.gender === "Other" ? "O" : "M",
+    BLOOD_GROUP: d.bloodGroup || "",
+    BIRTH_WEIGHT: d.birthWeight || "",
+    DIAGNOSIS: d.primaryDiagnosis || "Admitted Inpatient",
+    BED_NO: d.bedNo || "",
     BED_NAME: d.bedName || d.bedNo,
+    WARD_NO: d.wardName || "",
     ADMISSION_DATE: d.admissionDate,
-    DISCHARGE_DATE: d.dischargeDate,
+    DISCHARGE_DATE: d.hasDischargeRecord === false ? null : d.dischargeDate,
     PRIMARY_DOCTOR: d.consultantName,
+    PAT_MOBILE: d.emergencyContact || "",
+    HAS_DISCHARGE: d.hasDischargeRecord !== false,
   }));
+
+  if (!q) return all;
+  return all.filter((item) =>
+    [
+      item.ADMISSION_NO,
+      item.REG_NO,
+      item.PATIENT_NAME,
+      item.MOTHER_NAME,
+      item.FATHER_NAME,
+      item.BED_NO,
+      item.BED_NAME,
+      item.PAT_MOBILE,
+      item.PRIMARY_DOCTOR,
+    ]
+      .filter(Boolean)
+      .some((val) => String(val).toLowerCase().includes(q))
+  );
 }
 
 export function saveOfflineDischarge(summary: DischargeSummary): DischargeSummary {

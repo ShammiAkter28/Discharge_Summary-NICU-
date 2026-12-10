@@ -98,7 +98,32 @@ function mapRowToDischargeSummary(
       .join(" / ") || (patientName ? `Mother of ${patientName}` : "Parents");
 
   const admissionNo = get("ADMISSION_NO");
-  const genderRaw = get("GENDER");
+  const genderRaw = String(get("GENDER") || "").trim().toUpperCase();
+  const normalizedGender: "Male" | "Female" | "Other" =
+    genderRaw === "F" || genderRaw === "FEMALE"
+      ? "Female"
+      : genderRaw === "O" || genderRaw === "OTHER"
+      ? "Other"
+      : "Male";
+
+  const hasDischargeFlag = get("HAS_DISCHARGE");
+  const hasDischargeRecord =
+    hasDischargeFlag === undefined
+      ? Boolean(diagnosis || get("HP_TREATMENT") || get("CASE_SUMMARY") || disWeight)
+      : Boolean(hasDischargeFlag && hasDischargeFlag !== 0 && hasDischargeFlag !== "0");
+
+  const calcFollowUpDate = (() => {
+    try {
+      const base = new Date(dischargeDate);
+      if (!isNaN(base.getTime())) {
+        base.setDate(base.getDate() + 7);
+        return base.toISOString().slice(0, 10);
+      }
+    } catch {
+      // ignore
+    }
+    return "";
+  })();
 
   const summary: DischargeSummary = {
     id: admissionNo,
@@ -112,35 +137,39 @@ function mapRowToDischargeSummary(
     calculatedAgeDays,
     birthAgeCriteriaCategory: criteriaCategory.labelBn,
     age: patAge || `${calculatedAgeDays} Days`,
-    gender: genderRaw === "F" ? "Female" : "Male",
-    bloodGroup: get("BLOOD_GROUP") || "B+",
-    bedNo: get("BED_NO") || "BED-NICU-01",
-    bedName: get("BED_NAME") || "NICU Incubator",
-    wardName: get("WARD_NO") || "NICU Level 3",
+    gender: normalizedGender,
+    bloodGroup: get("BLOOD_GROUP") || "",
+    bedNo: get("BED_NO") || "",
+    bedName: get("BED_NAME") || "",
+    wardName: get("WARD_NO") || "NICU",
     department: "Department of Neonatology & Inpatient Pediatrics",
-    consultantName: get("CONSULTANT_NAME") || "Prof. Dr. A. K. M. Shamsuddin",
-    admissionDate: get("ADMISSION_DATE") || "2026-11-01",
+    consultantName: get("CONSULTANT_NAME") || "",
+    admissionDate: get("ADMISSION_DATE") || "",
     dischargeDate,
-    primaryDiagnosis: diagnosis || get("CHIEF_COMPLAINT") || "Routine Neonatal Care",
-    secondaryDiagnosis: get("CASE_SUMMARY") || "",
-    birthWeight: birthWeight ? `${birthWeight} kg` : "",
-    dischargeWeight: disWeight ? `${disWeight} kg` : "",
+    primaryDiagnosis: hasDischargeRecord ? diagnosis || get("CHIEF_COMPLAINT") || "" : "",
+    secondaryDiagnosis: hasDischargeRecord ? get("CASE_SUMMARY") || "" : "",
+    birthWeight: birthWeight !== null && birthWeight !== undefined && String(birthWeight).trim() !== ""
+      ? String(birthWeight).toLowerCase().includes("kg")
+        ? String(birthWeight)
+        : `${birthWeight} kg`
+      : "",
+    dischargeWeight: disWeight !== null && disWeight !== undefined && String(disWeight).trim() !== ""
+      ? String(disWeight).toLowerCase().includes("kg")
+        ? String(disWeight)
+        : `${disWeight} kg`
+      : "",
     ofcAdm: get("OFC_ADM") || "",
     ofcDc: get("OFC_DC") || "",
-    hospitalCourse:
-      get("HP_TREATMENT") || "Standard neonatal care given with full clinical monitoring.",
-    investigationSummary: get("INVESTIGATION") || "",
+    hospitalCourse: hasDischargeRecord ? get("HP_TREATMENT") || "" : "",
+    investigationSummary: hasDischargeRecord ? get("INVESTIGATION") || "" : "",
     conditionAtDischarge: "Stable / Improved",
-    feedingAdvice:
-      get("ADVICE") ||
-      "Exclusive Breast Feeding (EBF) or Expressed Breast Milk (EBM) every 2 hours.",
-    instructions:
-      get("REFERRAL_NOTE") ||
-      "Follow neonatal warm care and contact hospital if any emergency signs occur.",
-    followUpDate: "2026-11-25",
-    emergencyContact: get("PAT_MOBILE") || "+880 1711-000000",
+    feedingAdvice: hasDischargeRecord ? get("ADVICE") || "" : "",
+    instructions: hasDischargeRecord ? get("REFERRAL_NOTE") || "" : "",
+    followUpDate: calcFollowUpDate,
+    emergencyContact: get("PAT_MOBILE") || get("CONTACT_PHONE") || "",
     medications,
     advices: assignedAdvices,
+    hasDischargeRecord,
   };
 
   return { summary, criteriaCategory };
@@ -174,9 +203,10 @@ function parseFallbackMedications(treatOnDis: string | null | undefined): Medica
  */
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const admissionId = searchParams.get("admissionId");
+  const admissionId = searchParams.get("admissionId") || searchParams.get("regNo");
   const action = searchParams.get("action");
   const ageDaysParam = searchParams.get("ageDays");
+  const searchQuery = (searchParams.get("q") || "").trim();
 
   // 1. Health check endpoint
   if (action === "health") {
@@ -268,7 +298,7 @@ export async function GET(request: NextRequest) {
              TO_CHAR(r.dob, 'YYYY-MM-DD') AS "DOB",
              COALESCE(d.pat_agedescribe, a.pat_age, (COALESCE(r.age_yy,0) || 'Y ' || COALESCE(r.age_mm,0) || 'M ' || COALESCE(r.age_dd,0) || 'D')) AS "PAT_AGE",
              COALESCE(d.gender, a.gender, r.gender) AS "GENDER",
-             COALESCE(d.blood_cgroup, r.blood_group, 'O+') AS "BLOOD_GROUP",
+             COALESCE(d.blood_cgroup, r.blood_group, '') AS "BLOOD_GROUP",
              COALESCE(d.birth_weight, r.birth_weight) AS "BIRTH_WEIGHT",
              d.dis_weight AS "DIS_WEIGHT",
              d.ofc_adm AS "OFC_ADM",
@@ -289,12 +319,16 @@ export async function GET(request: NextRequest) {
              d.treat_on_dis AS "TREAT_ON_DIS",
              d.pat_agedescribe AS "PAT_AGEDESCRIBE",
              r.pat_mobile AS "PAT_MOBILE",
-             r.contact_phone AS "CONTACT_PHONE"
+             r.contact_phone AS "CONTACT_PHONE",
+             (d.admission_no IS NOT NULL) AS "HAS_DISCHARGE"
            FROM ip_admission a
            LEFT JOIN op_registration r ON r.reg_no = a.reg_no
            LEFT JOIN ip_bed b ON b.bed_no = a.bed_no
            LEFT JOIN ip_nicupicudischarge d ON UPPER(d.admission_no) = UPPER(a.admission_no)
            WHERE UPPER(a.admission_no) = UPPER($1)
+              OR UPPER(COALESCE(a.reg_no, '')) = UPPER($1)
+           ORDER BY CASE WHEN UPPER(a.admission_no) = UPPER($1) THEN 0 ELSE 1 END,
+                    a.admission_dt DESC NULLS LAST
            LIMIT 1`,
           [cleanAdmNo]
         );
@@ -352,12 +386,14 @@ export async function GET(request: NextRequest) {
           );
         }
 
+        const resolvedAdmNo = String(row.ADMISSION_NO || cleanAdmNo).trim();
+
         const medRes = await executePostgresQuery<any>(
           `SELECT medicine_no, medicine_name, strength, uom, quantity, duration, instructions_en, instructions_bn, sl_no
            FROM ip_nicupicudismedicine
            WHERE UPPER(admission_no) = UPPER($1)
            ORDER BY sl_no, medicine_no`,
-          [cleanAdmNo]
+          [resolvedAdmNo]
         );
 
         let medications: MedicationItem[] = (medRes.rows || []).map((m: any, idx: number) => ({
@@ -382,7 +418,7 @@ export async function GET(request: NextRequest) {
            FROM ip_nicuadvice_assign
            WHERE UPPER(admission_no) = UPPER($1)
            ORDER BY advice_id`,
-          [cleanAdmNo]
+          [resolvedAdmNo]
         );
 
         const { summary, criteriaCategory } = mapRowToDischargeSummary(
@@ -423,12 +459,17 @@ export async function GET(request: NextRequest) {
             NVL(d.PRIMARY_DOCTOR, NVL(a.DOC_NAME, a.PRIMARY_DOCTOR)) AS CONSULTANT_NAME,
             d.CHIEF_COMPLAINT, d.HP_TREATMENT, d.DIAGNOSIS, d.CASE_SUMMARY,
             d.INVESTIGATION, d.ADVICE, d.REFERRAL_NOTE, d.TREAT_ON_DIS,
-            d.PAT_AGEDESCRIBE, r.PAT_MOBILE, r.CONTACT_PHONE
+            d.PAT_AGEDESCRIBE, r.PAT_MOBILE, r.CONTACT_PHONE,
+            CASE WHEN d.ADMISSION_NO IS NOT NULL THEN 1 ELSE 0 END AS HAS_DISCHARGE
           FROM ATI_REGI.IP_ADMISSION a
           LEFT JOIN ATI_REGI.OP_REGISTRATION r ON r.REG_NO = a.REG_NO
           LEFT JOIN ATI_REGI.IP_BED b ON b.BED_NO = a.BED_NO
           LEFT JOIN ATI_REGI.IP_NICUPICUDISCHARGE d ON d.ADMISSION_NO = a.ADMISSION_NO
           WHERE UPPER(a.ADMISSION_NO) = UPPER(:adm_no)
+             OR UPPER(a.REG_NO) = UPPER(:adm_no)
+          ORDER BY CASE WHEN UPPER(a.ADMISSION_NO) = UPPER(:adm_no) THEN 0 ELSE 1 END,
+                   a.ADMISSION_DT DESC NULLS LAST
+          FETCH FIRST 1 ROWS ONLY
         `;
 
         const joinResult = await executeOracleQuery<any>(sqlJoin, { adm_no: cleanAdmNo });
@@ -472,6 +513,8 @@ export async function GET(request: NextRequest) {
           );
         }
 
+        const resolvedOracleAdmNo = String(row.ADMISSION_NO || cleanAdmNo).trim();
+
         let medications: MedicationItem[] = [];
         try {
           const medResult = await executeOracleQuery<any>(
@@ -479,7 +522,7 @@ export async function GET(request: NextRequest) {
              FROM ATI_REGI.IP_NICUPICUDISMEDICINE
              WHERE UPPER(ADMISSION_NO) = UPPER(:adm_no)
              ORDER BY SL_NO, MEDICINE_NO`,
-            { adm_no: cleanAdmNo }
+            { adm_no: resolvedOracleAdmNo }
           );
           if (medResult.rows && medResult.rows.length > 0) {
             medications = medResult.rows.map((m: any, idx: number) => ({
@@ -510,7 +553,7 @@ export async function GET(request: NextRequest) {
              FROM ATI_REGI.IP_NICUADVICE_ASSIGN a
              WHERE UPPER(a.ADMISSION_NO) = UPPER(:adm_no)
              ORDER BY a.ADVICE_ID`,
-            { adm_no: cleanAdmNo }
+            { adm_no: resolvedOracleAdmNo }
           );
           assignRows = assignResult.rows || [];
         } catch (advErr) {
@@ -569,28 +612,52 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // 4. List recent admissions
+  // 4. List & search ALL admitted patients (IP_ADMISSION + OP_REGISTRATION + IP_BED + optional discharge)
   try {
     if (dbStatus.mode === "postgres") {
+      const hasSearch = searchQuery.length > 0;
+      const likePattern = `%${searchQuery}%`;
       const pgList = await executePostgresQuery<any>(
         `SELECT 
            a.admission_no AS "ADMISSION_NO",
-           a.reg_no AS "REG_NO",
-           COALESCE(a.full_name, r.full_name, ('Baby of Admission ' || a.admission_no)) AS "PATIENT_NAME",
-           COALESCE(d.pat_agedescribe, a.pat_age) AS "PAT_AGE",
+           COALESCE(a.reg_no, '') AS "REG_NO",
+           COALESCE(a.full_name, r.full_name, TRIM(COALESCE(r.first_name,'') || ' ' || COALESCE(r.last_name,'')), ('Patient ' || a.admission_no)) AS "PATIENT_NAME",
+           COALESCE(r.mname, '') AS "MOTHER_NAME",
+           COALESCE(r.fname, '') AS "FATHER_NAME",
+           COALESCE(d.pat_agedescribe, a.pat_age, (COALESCE(r.age_yy,0) || 'Y ' || COALESCE(r.age_mm,0) || 'M ' || COALESCE(r.age_dd,0) || 'D')) AS "PAT_AGE",
            TO_CHAR(r.dob, 'YYYY-MM-DD') AS "DOB",
-           COALESCE(d.gender, a.gender) AS "GENDER",
-           COALESCE(d.diagnosis, 'NICU Inpatient') AS "DIAGNOSIS",
-           COALESCE(b.bed_name, a.bed_no) AS "BED_NAME",
+           COALESCE(d.gender, a.gender, r.gender, '') AS "GENDER",
+           COALESCE(d.blood_cgroup, r.blood_group, '') AS "BLOOD_GROUP",
+           COALESCE(d.birth_weight, r.birth_weight) AS "BIRTH_WEIGHT",
+           COALESCE(d.diagnosis, 'Admitted Inpatient') AS "DIAGNOSIS",
+           COALESCE(a.bed_no, '') AS "BED_NO",
+           COALESCE(b.bed_name, a.ward_cabin, a.bed_no, '') AS "BED_NAME",
+           COALESCE(b.ward_no, '') AS "WARD_NO",
            TO_CHAR(a.admission_dt, 'YYYY-MM-DD') AS "ADMISSION_DATE",
            TO_CHAR(d.discharge_date, 'YYYY-MM-DD') AS "DISCHARGE_DATE",
-           COALESCE(d.primary_doctor, a.doc_name) AS "PRIMARY_DOCTOR"
+           COALESCE(d.primary_doctor, a.doc_name, a.primary_doctor, '') AS "PRIMARY_DOCTOR",
+           COALESCE(r.pat_mobile, r.contact_phone, '') AS "PAT_MOBILE",
+           (d.admission_no IS NOT NULL) AS "HAS_DISCHARGE"
          FROM ip_admission a
          LEFT JOIN op_registration r ON r.reg_no = a.reg_no
          LEFT JOIN ip_bed b ON b.bed_no = a.bed_no
-         LEFT JOIN ip_nicupicudischarge d ON d.admission_no = a.admission_no
+         LEFT JOIN ip_nicupicudischarge d ON UPPER(d.admission_no) = UPPER(a.admission_no)
+         ${
+           hasSearch
+             ? `WHERE a.admission_no ILIKE $1
+                OR COALESCE(a.reg_no, '') ILIKE $1
+                OR COALESCE(a.full_name, r.full_name, '') ILIKE $1
+                OR COALESCE(r.mname, '') ILIKE $1
+                OR COALESCE(r.fname, '') ILIKE $1
+                OR COALESCE(a.bed_no, '') ILIKE $1
+                OR COALESCE(b.bed_name, a.ward_cabin, '') ILIKE $1
+                OR COALESCE(r.pat_mobile, r.contact_phone, '') ILIKE $1
+                OR COALESCE(a.doc_name, a.primary_doctor, '') ILIKE $1`
+             : ""
+         }
          ORDER BY a.admission_dt DESC NULLS LAST, a.admission_no DESC
-         LIMIT 20`
+         LIMIT 100`,
+        hasSearch ? [likePattern] : []
       );
 
       return NextResponse.json({
@@ -603,24 +670,48 @@ export async function GET(request: NextRequest) {
     }
 
     if (dbStatus.mode === "oracle") {
+      const hasSearch = searchQuery.length > 0;
+      const likePattern = `%${searchQuery.toUpperCase()}%`;
       const listResult = await executeOracleQuery<any>(
         `SELECT 
-           a.ADMISSION_NO, a.REG_NO,
-           NVL(a.FULL_NAME, NVL(r.FULL_NAME, 'Baby of Admission ' || a.ADMISSION_NO)) AS PATIENT_NAME,
+           a.ADMISSION_NO,
+           a.REG_NO,
+           NVL(a.FULL_NAME, NVL(r.FULL_NAME, 'Patient ' || a.ADMISSION_NO)) AS PATIENT_NAME,
+           r.MNAME AS MOTHER_NAME,
+           r.FNAME AS FATHER_NAME,
            NVL(d.PAT_AGEDESCRIBE, a.PAT_AGE) AS PAT_AGE,
            TO_CHAR(r.DOB, 'YYYY-MM-DD') AS DOB,
-           NVL(d.GENDER, a.GENDER) AS GENDER,
-           NVL(d.DIAGNOSIS, 'NICU Inpatient') AS DIAGNOSIS,
-           NVL(b.BED_NAME, a.BED_NO) AS BED_NAME,
+           NVL(d.GENDER, NVL(a.GENDER, r.GENDER)) AS GENDER,
+           NVL(d.BLOOD_CGROUP, r.BLOOD_GROUP) AS BLOOD_GROUP,
+           NVL(d.BIRTH_WEIGHT, r.BIRTH_WEIGHT) AS BIRTH_WEIGHT,
+           NVL(d.DIAGNOSIS, 'Admitted Inpatient') AS DIAGNOSIS,
+           a.BED_NO,
+           NVL(b.BED_NAME, NVL(a.WARD_CABIN, a.BED_NO)) AS BED_NAME,
+           b.WARD_NO,
            TO_CHAR(a.ADMISSION_DT, 'YYYY-MM-DD') AS ADMISSION_DATE,
            TO_CHAR(d.DISCHARGE_DATE, 'YYYY-MM-DD') AS DISCHARGE_DATE,
-           NVL(d.PRIMARY_DOCTOR, a.DOC_NAME) AS PRIMARY_DOCTOR
+           NVL(d.PRIMARY_DOCTOR, NVL(a.DOC_NAME, a.PRIMARY_DOCTOR)) AS PRIMARY_DOCTOR,
+           NVL(r.PAT_MOBILE, r.CONTACT_PHONE) AS PAT_MOBILE,
+           CASE WHEN d.ADMISSION_NO IS NOT NULL THEN 1 ELSE 0 END AS HAS_DISCHARGE
          FROM ATI_REGI.IP_ADMISSION a
          LEFT JOIN ATI_REGI.OP_REGISTRATION r ON r.REG_NO = a.REG_NO
          LEFT JOIN ATI_REGI.IP_BED b ON b.BED_NO = a.BED_NO
          LEFT JOIN ATI_REGI.IP_NICUPICUDISCHARGE d ON d.ADMISSION_NO = a.ADMISSION_NO
+         ${
+           hasSearch
+             ? `WHERE UPPER(a.ADMISSION_NO) LIKE :q
+                OR UPPER(NVL(a.REG_NO, '')) LIKE :q
+                OR UPPER(NVL(a.FULL_NAME, NVL(r.FULL_NAME, ''))) LIKE :q
+                OR UPPER(NVL(r.MNAME, '')) LIKE :q
+                OR UPPER(NVL(r.FNAME, '')) LIKE :q
+                OR UPPER(NVL(a.BED_NO, '')) LIKE :q
+                OR UPPER(NVL(b.BED_NAME, NVL(a.WARD_CABIN, ''))) LIKE :q
+                OR UPPER(NVL(r.PAT_MOBILE, NVL(r.CONTACT_PHONE, ''))) LIKE :q`
+             : ""
+         }
          ORDER BY a.ADMISSION_DT DESC NULLS LAST, a.ADMISSION_NO DESC
-         FETCH FIRST 20 ROWS ONLY`
+         FETCH FIRST 100 ROWS ONLY`,
+        hasSearch ? { q: likePattern } : {}
       );
 
       return NextResponse.json({
@@ -632,7 +723,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const offlineList = listOfflineDischarges();
+    const offlineList = listOfflineDischarges(searchQuery);
     return NextResponse.json({
       success: true,
       source: "offline",
@@ -642,7 +733,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error: any) {
     console.error("GET /api/discharge List Error:", error);
-    const offlineList = listOfflineDischarges();
+    const offlineList = listOfflineDischarges(searchQuery);
     return NextResponse.json({
       success: true,
       source: "offline",
@@ -659,7 +750,8 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
-    const body: DischargeSummary = await request.json();
+    const body: DischargeSummary & { action?: "admit" | "discharge" } = await request.json();
+    const isAdmitOnly = body.action === "admit";
 
     if (!body.admissionId || !body.patientName) {
       return NextResponse.json(
@@ -672,6 +764,8 @@ export async function POST(request: NextRequest) {
     }
 
     const cleanAdmNo = body.admissionId.trim();
+    const cleanRegNo = (body.regNo || `REG-${cleanAdmNo}`).trim().slice(0, 30);
+    const cleanBedNo = (body.bedNo || "").trim().slice(0, 30);
     const birthWeightNum = body.birthWeight
       ? parseFloat(body.birthWeight.replace(/[^0-9.]/g, "")) || null
       : null;
@@ -688,17 +782,109 @@ export async function POST(request: NextRequest) {
     // --- POSTGRES (Neon / Local Postgres) ---
     if (dbStatus.mode === "postgres") {
       const dcDate = body.dischargeDate || new Date().toISOString().slice(0, 10);
+      const admDate = body.admissionDate || new Date().toISOString().slice(0, 10);
+      const dobVal = body.dob && /^\d{4}-\d{2}-\d{2}$/.test(body.dob) ? body.dob : null;
       const doctor = (body.consultantName || "Attending Consultant").slice(0, 150);
-      const complaint = (body.primaryDiagnosis || "Routine NICU Discharge").slice(0, 2000);
-      const treatment = (body.hospitalCourse || "Standard neonatal care given").slice(0, 2000);
-      const gender = body.gender === "Female" ? "F" : "M";
+      const complaint = (body.primaryDiagnosis || "Routine Inpatient Discharge").slice(0, 2000);
+      const treatment = (body.hospitalCourse || "Standard inpatient care given").slice(0, 2000);
+      const gender = body.gender === "Female" ? "F" : body.gender === "Other" ? "O" : "M";
       const summary = (body.secondaryDiagnosis || "").slice(0, 2000);
       const investigation = (body.investigationSummary || "").slice(0, 2000);
       const diagnosis = (body.primaryDiagnosis || "").slice(0, 2000);
-      const ageDesc = (body.age || "Neonate").slice(0, 100);
+      const ageDesc = (body.age || "").slice(0, 100);
       const advice = (body.feedingAdvice || body.instructions || "").slice(0, 2000);
-      const bldCgroup = (body.bloodGroup || "O+").slice(0, 50);
+      const bldCgroup = (body.bloodGroup || "").slice(0, 50);
       const referral = (body.instructions || "Follow-up at Outpatient Clinic").slice(0, 2000);
+      const patMobile = (body.emergencyContact || "").slice(0, 30);
+      const bedName = (body.bedName || cleanBedNo || "Inpatient Bed").slice(0, 150);
+      const wardNo = (body.wardName || "NICU").slice(0, 30);
+
+      // 1. Sync IP_BED if bedNo provided
+      if (cleanBedNo) {
+        await executePostgresQuery(
+          `INSERT INTO ip_bed (bed_no, ward_no, bed_name, company_no)
+           VALUES ($1, $2, $3, '1')
+           ON CONFLICT (bed_no) DO UPDATE SET
+             ward_no  = COALESCE(NULLIF(EXCLUDED.ward_no, ''), ip_bed.ward_no),
+             bed_name = COALESCE(NULLIF(EXCLUDED.bed_name, ''), ip_bed.bed_name)`,
+          [cleanBedNo, wardNo, bedName]
+        );
+      }
+
+      // 2. Sync OP_REGISTRATION (patient demographics & parents)
+      await executePostgresQuery(
+        `INSERT INTO op_registration (
+           reg_no, full_name, fname, mname, dob, gender, blood_group,
+           pat_mobile, contact_phone, birth_weight, company_no
+         ) VALUES (
+           $1, $2, $3, $4, $5::date, $6, $7, $8, $8, $9, '1'
+         )
+         ON CONFLICT (reg_no) DO UPDATE SET
+           full_name     = EXCLUDED.full_name,
+           fname         = COALESCE(NULLIF(EXCLUDED.fname, ''), op_registration.fname),
+           mname         = COALESCE(NULLIF(EXCLUDED.mname, ''), op_registration.mname),
+           dob           = COALESCE(EXCLUDED.dob, op_registration.dob),
+           gender        = COALESCE(NULLIF(EXCLUDED.gender, ''), op_registration.gender),
+           blood_group   = COALESCE(NULLIF(EXCLUDED.blood_group, ''), op_registration.blood_group),
+           pat_mobile    = COALESCE(NULLIF(EXCLUDED.pat_mobile, ''), op_registration.pat_mobile),
+           contact_phone = COALESCE(NULLIF(EXCLUDED.contact_phone, ''), op_registration.contact_phone),
+           birth_weight  = COALESCE(EXCLUDED.birth_weight, op_registration.birth_weight)`,
+        [
+          cleanRegNo,
+          body.patientName.trim().slice(0, 150),
+          (body.fatherName || "").trim().slice(0, 150) || null,
+          (body.motherName || "").trim().slice(0, 150) || null,
+          dobVal,
+          gender,
+          bldCgroup || null,
+          patMobile || null,
+          birthWeightNum,
+        ]
+      );
+
+      // 3. Sync IP_ADMISSION (inpatient admission details)
+      await executePostgresQuery(
+        `INSERT INTO ip_admission (
+           admission_no, reg_no, bed_no, admission_dt, dis_timestamp,
+           primary_doctor, doc_name, full_name, pat_age, gender, ward_cabin, company_no
+         ) VALUES (
+           $1, $2, $3, $4::date, $5::date, $6, $6, $7, $8, $9, $10, '1'
+         )
+         ON CONFLICT (admission_no) DO UPDATE SET
+           reg_no         = EXCLUDED.reg_no,
+           bed_no         = COALESCE(EXCLUDED.bed_no, ip_admission.bed_no),
+           admission_dt   = COALESCE(EXCLUDED.admission_dt, ip_admission.admission_dt),
+           dis_timestamp  = COALESCE(EXCLUDED.dis_timestamp, ip_admission.dis_timestamp),
+           primary_doctor = COALESCE(NULLIF(EXCLUDED.primary_doctor, ''), ip_admission.primary_doctor),
+           doc_name       = COALESCE(NULLIF(EXCLUDED.doc_name, ''), ip_admission.doc_name),
+           full_name      = EXCLUDED.full_name,
+           pat_age        = COALESCE(NULLIF(EXCLUDED.pat_age, ''), ip_admission.pat_age),
+           gender         = COALESCE(NULLIF(EXCLUDED.gender, ''), ip_admission.gender),
+           ward_cabin     = COALESCE(NULLIF(EXCLUDED.ward_cabin, ''), ip_admission.ward_cabin)`,
+        [
+          cleanAdmNo,
+          cleanRegNo,
+          cleanBedNo || null,
+          admDate,
+          isAdmitOnly ? null : dcDate,
+          doctor,
+          body.patientName.trim().slice(0, 150),
+          ageDesc || null,
+          gender,
+          bedName,
+        ]
+      );
+
+      if (isAdmitOnly) {
+        return NextResponse.json({
+          success: true,
+          source: "postgres",
+          providerLabel: dbStatus.providerLabel,
+          message: `Patient ${body.patientName} (${cleanAdmNo} / ${cleanRegNo}) registered & admitted in ${dbStatus.providerLabel}!`,
+          admissionId: cleanAdmNo,
+          regNo: cleanRegNo,
+        });
+      }
 
       await executePostgresQuery(
         `INSERT INTO ip_nicupicudischarge (
@@ -740,9 +926,9 @@ export async function POST(request: NextRequest) {
           investigation,
           diagnosis,
           medicationsJson.slice(0, 2000),
-          ageDesc,
+          ageDesc || "Neonate",
           advice,
-          bldCgroup,
+          bldCgroup || "O+",
           referral,
         ]
       );
@@ -974,15 +1160,22 @@ export async function POST(request: NextRequest) {
     }
 
     // --- OFFLINE LOCAL STORE ---
-    saveOfflineDischarge(body);
+    saveOfflineDischarge({
+      ...body,
+      regNo: cleanRegNo,
+      hasDischargeRecord: !isAdmitOnly,
+    });
     return NextResponse.json({
       success: true,
       source: "offline",
       providerLabel: dbStatus.providerLabel,
-      message: `Saved offline to local storage (${cleanAdmNo}) with ${
-        body.medications?.length || 0
-      } medications and ${body.advices?.filter((a) => a.selected).length || 0} advices!`,
+      message: isAdmitOnly
+        ? `Registered & admitted ${body.patientName} (${cleanAdmNo}) in offline local storage!`
+        : `Saved offline to local storage (${cleanAdmNo}) with ${
+            body.medications?.length || 0
+          } medications and ${body.advices?.filter((a) => a.selected).length || 0} advices!`,
       admissionId: cleanAdmNo,
+      regNo: cleanRegNo,
     });
   } catch (error: any) {
     console.error("POST /api/discharge Error:", error);

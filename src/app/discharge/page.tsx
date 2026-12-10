@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Printer,
   Save,
@@ -11,6 +11,7 @@ import {
   Activity,
   Calendar,
   User,
+  UserPlus,
   HeartPulse,
   Pill,
   AlertTriangle,
@@ -29,8 +30,15 @@ import {
   HelpCircle,
   ExternalLink,
   Info,
+  X,
+  Users,
 } from "lucide-react";
-import { DischargeSummary, MedicationItem, NicuAdviceItem } from "@/types/discharge";
+import {
+  AdmittedPatientListItem,
+  DischargeSummary,
+  MedicationItem,
+  NicuAdviceItem,
+} from "@/types/discharge";
 import {
   calculateAgeInDays,
   getBirthAgeCriteriaCategory,
@@ -133,6 +141,35 @@ export default function DischargeDashboard() {
   const [viewMode, setViewMode] = useState<"edit" | "preview">("edit");
   const [loading, setLoading] = useState(false);
   const [searchAdmId, setSearchAdmId] = useState("");
+  const [admittedPatients, setAdmittedPatients] = useState<AdmittedPatientListItem[]>([]);
+  const [searchResults, setSearchResults] = useState<AdmittedPatientListItem[]>([]);
+  const [searchingList, setSearchingList] = useState(false);
+  const [showTopDropdown, setShowTopDropdown] = useState(false);
+  const [showAdmFieldDropdown, setShowAdmFieldDropdown] = useState(false);
+  const [lastLoadedAdmNo, setLastLoadedAdmNo] = useState<string>(sampleInitialData.admissionId);
+  const [showAdmitModal, setShowAdmitModal] = useState(false);
+  const [admitting, setAdmitting] = useState(false);
+  const [newAdmissionForm, setNewAdmissionForm] = useState({
+    admissionId: "",
+    regNo: "",
+    patientName: "",
+    motherName: "",
+    fatherName: "",
+    dob: "",
+    age: "",
+    gender: "Male" as "Male" | "Female" | "Other",
+    bloodGroup: "O+",
+    birthWeight: "",
+    bedNo: "BED-NICU-01",
+    bedName: "NICU Incubator #01",
+    wardName: "NICU",
+    admissionDate: new Date().toISOString().slice(0, 10),
+    consultantName: "Prof. Dr. A. K. M. Shamsuddin",
+    emergencyContact: "",
+  });
+
+  const topSearchRef = useRef<HTMLDivElement | null>(null);
+  const admFieldRef = useRef<HTMLDivElement | null>(null);
   const [dbStatus, setDbStatus] = useState<"checking" | "online" | "offline">("checking");
   const [dbProviderLabel, setDbProviderLabel] = useState<string>("Database");
   const [dbMode, setDbMode] = useState<"oracle" | "postgres" | "offline">("offline");
@@ -154,7 +191,29 @@ export default function DischargeDashboard() {
     return getBirthAgeCriteriaCategory(ageInDays);
   }, [ageInDays]);
 
-  // Check Oracle DB health & user session on mount
+  // Fetch all admitted patients list (or search matches)
+  const fetchAdmittedPatients = useCallback(async (query = "") => {
+    setSearchingList(true);
+    try {
+      const url = query.trim()
+        ? `/api/discharge?q=${encodeURIComponent(query.trim())}`
+        : "/api/discharge";
+      const res = await fetch(url);
+      const json = await res.json();
+      if (json.success && Array.isArray(json.data)) {
+        if (!query.trim()) {
+          setAdmittedPatients(json.data);
+        }
+        setSearchResults(json.data);
+      }
+    } catch {
+      // ignore list fetch errors
+    } finally {
+      setSearchingList(false);
+    }
+  }, []);
+
+  // Check DB health, user session & load all admitted patients on mount
   useEffect(() => {
     async function checkHealthAndAuth() {
       try {
@@ -181,7 +240,51 @@ export default function DischargeDashboard() {
       }
     }
     checkHealthAndAuth();
+    fetchAdmittedPatients("");
+  }, [fetchAdmittedPatients]);
+
+  // Live debounced search across all admitted patients when typing in top search box
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchAdmittedPatients(searchAdmId);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchAdmId, fetchAdmittedPatients]);
+
+  // Close autocomplete dropdowns on outside click
+  useEffect(() => {
+    function handleOutsideClick(e: MouseEvent) {
+      if (topSearchRef.current && !topSearchRef.current.contains(e.target as Node)) {
+        setShowTopDropdown(false);
+      }
+      if (admFieldRef.current && !admFieldRef.current.contains(e.target as Node)) {
+        setShowAdmFieldDropdown(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
+
+  // Filtered admitted patients for inline Admission No combobox
+  const inlineAdmSuggestions = useMemo(() => {
+    const q = (formData.admissionId || "").trim().toLowerCase();
+    if (!q) return admittedPatients.slice(0, 12);
+    return admittedPatients
+      .filter((p) =>
+        [
+          p.ADMISSION_NO,
+          p.REG_NO,
+          p.PATIENT_NAME,
+          p.MOTHER_NAME,
+          p.FATHER_NAME,
+          p.BED_NO,
+          p.PAT_MOBILE,
+        ]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q))
+      )
+      .slice(0, 12);
+  }, [admittedPatients, formData.admissionId]);
 
   const handleLogout = async () => {
     try {
@@ -319,19 +422,23 @@ export default function DischargeDashboard() {
     });
   };
 
-  // Search & Fetch Record from Oracle API
-  const handleSearchFromOracle = async (admissionIdToSearch?: string) => {
-    const admId = (admissionIdToSearch || searchAdmId).trim();
+  // Search & Fetch Record (Auto-fill essential Registration + Admission + Discharge data)
+  const handleSearchFromOracle = async (admissionIdToSearch?: string, silentNotFound = false) => {
+    const admId = (admissionIdToSearch ?? searchAdmId).trim();
     if (!admId) {
-      setStatusMessage({
-        type: "error",
-        text: "Please enter an Admission ID to search.",
-      });
+      if (!silentNotFound) {
+        setStatusMessage({
+          type: "error",
+          text: "Please enter an Admission No or Registration No to search.",
+        });
+      }
       return;
     }
 
     setLoading(true);
-    setStatusMessage(null);
+    setShowTopDropdown(false);
+    setShowAdmFieldDropdown(false);
+    if (!silentNotFound) setStatusMessage(null);
 
     try {
       const res = await fetch(
@@ -341,27 +448,118 @@ export default function DischargeDashboard() {
 
       if (json.success && json.data) {
         setFormData(json.data);
+        setSearchAdmId(json.data.admissionId || admId);
+        setLastLoadedAdmNo(json.data.admissionId || admId);
+        const isExistingDischarge = json.data.hasDischargeRecord !== false;
         setStatusMessage({
-          type: "success",
-          text: `Loaded admission record #${admId} joining OP_REGISTRATION, IP_ADMISSION, IP_BED, IP_NICUPICUDISCHARGE, IP_NICUPICUDISMEDICINE & IP_NICUADVICE!`,
+          type: isExistingDischarge ? "success" : "info",
+          text: isExistingDischarge
+            ? `Auto-filled patient #${json.data.admissionId} (${json.data.patientName}) — loaded Registration, Admission, Bed & existing Discharge Summary from ${json.providerLabel || dbProviderLabel}.`
+            : `Auto-filled admitted patient #${json.data.admissionId} (${json.data.patientName}) from OP_REGISTRATION, IP_ADMISSION & IP_BED — ready for new Discharge Summary entry!`,
         });
-      } else {
+      } else if (!silentNotFound) {
         setStatusMessage({
           type: "error",
-          text: json.message || "Record not found in Oracle Database.",
+          text: json.message || "No admitted patient record found in database.",
         });
       }
     } catch (err: any) {
-      setStatusMessage({
-        type: "error",
-        text: `Error fetching from database: ${err.message}`,
-      });
+      if (!silentNotFound) {
+        setStatusMessage({
+          type: "error",
+          text: `Error fetching from database: ${err.message}`,
+        });
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  // Save to Oracle DB across defined tables
+  // Register & Admit a new patient into OP_REGISTRATION + IP_ADMISSION + IP_BED
+  const handleRegisterAndAdmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdmissionForm.admissionId.trim() || !newAdmissionForm.patientName.trim()) {
+      setStatusMessage({
+        type: "error",
+        text: "Admission No and Patient Name are required to register & admit a patient.",
+      });
+      return;
+    }
+
+    setAdmitting(true);
+    try {
+      const payload = {
+        action: "admit",
+        admissionId: newAdmissionForm.admissionId.trim(),
+        regNo: newAdmissionForm.regNo.trim() || `REG-${newAdmissionForm.admissionId.trim()}`,
+        patientName: newAdmissionForm.patientName.trim(),
+        motherName: newAdmissionForm.motherName.trim(),
+        fatherName: newAdmissionForm.fatherName.trim(),
+        dob: newAdmissionForm.dob,
+        age: newAdmissionForm.age.trim(),
+        gender: newAdmissionForm.gender,
+        bloodGroup: newAdmissionForm.bloodGroup.trim(),
+        birthWeight: newAdmissionForm.birthWeight.trim(),
+        bedNo: newAdmissionForm.bedNo.trim(),
+        bedName: newAdmissionForm.bedName.trim(),
+        wardName: newAdmissionForm.wardName.trim(),
+        department: "Department of Neonatology & Inpatient Pediatrics",
+        consultantName: newAdmissionForm.consultantName.trim(),
+        admissionDate: newAdmissionForm.admissionDate,
+        dischargeDate: new Date().toISOString().slice(0, 10),
+        emergencyContact: newAdmissionForm.emergencyContact.trim(),
+        primaryDiagnosis: "",
+        hospitalCourse: "",
+        conditionAtDischarge: "Stable / Improved",
+        instructions: "",
+        medications: [],
+      };
+
+      const res = await fetch("/api/discharge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+
+      if (json.success) {
+        const createdAdmNo = json.admissionId || newAdmissionForm.admissionId.trim();
+        setShowAdmitModal(false);
+        await fetchAdmittedPatients("");
+        await handleSearchFromOracle(createdAdmNo);
+        setStatusMessage({
+          type: "success",
+          text: `${json.message} Auto-filled all registration & admission details into the discharge form.`,
+        });
+        setNewAdmissionForm((prev) => ({
+          ...prev,
+          admissionId: "",
+          regNo: "",
+          patientName: "",
+          motherName: "",
+          fatherName: "",
+          dob: "",
+          age: "",
+          birthWeight: "",
+          emergencyContact: "",
+        }));
+      } else {
+        setStatusMessage({
+          type: "error",
+          text: json.error || "Failed to register & admit patient.",
+        });
+      }
+    } catch (err: any) {
+      setStatusMessage({
+        type: "error",
+        text: `Error registering admission: ${err.message}`,
+      });
+    } finally {
+      setAdmitting(false);
+    }
+  };
+
+  // Save to Database across defined tables
   const handleSaveToOracle = async () => {
     setLoading(true);
     setStatusMessage(null);
@@ -376,16 +574,19 @@ export default function DischargeDashboard() {
       const json = await res.json();
 
       if (json.success) {
+        setFormData((prev) => ({ ...prev, hasDischargeRecord: true }));
+        setLastLoadedAdmNo(formData.admissionId);
+        fetchAdmittedPatients("");
         setStatusMessage({
           type: "success",
           text:
             json.message ||
-            `Discharge records for #${formData.admissionId} successfully committed to Oracle tables!`,
+            `Discharge records for #${formData.admissionId} successfully committed to ${dbProviderLabel}!`,
         });
       } else {
         setStatusMessage({
           type: "error",
-          text: json.error || "Failed to commit records to Oracle DB.",
+          text: json.error || "Failed to commit records to database.",
         });
       }
     } catch (err: any) {
@@ -569,68 +770,200 @@ export default function DischargeDashboard() {
           </div>
         )}
 
-        {/* Search & Defined Tables Bar (Hidden in Print) */}
+        {/* Search ALL Admitted Patients & Defined Tables Bar (Hidden in Print) */}
         <section className="no-print bg-white rounded-2xl border border-slate-200 shadow-sm p-4 mb-6">
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            {/* Search Input */}
-            <div className="flex items-center gap-2 max-w-md w-full">
+            {/* Live Search Input for ALL Admitted Patients */}
+            <div ref={topSearchRef} className="relative flex items-center gap-2 max-w-xl w-full">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
-                  placeholder="Enter Admission No (e.g. NICU-2026-081)..."
+                  placeholder="Search ALL admitted patients (Admission No, Reg No, Name, Mother/Father, Bed, Phone)..."
                   value={searchAdmId}
-                  onChange={(e) => setSearchAdmId(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && handleSearchFromOracle()}
-                  className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 font-mono"
+                  onFocus={() => setShowTopDropdown(true)}
+                  onChange={(e) => {
+                    setSearchAdmId(e.target.value);
+                    setShowTopDropdown(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSearchFromOracle();
+                    } else if (e.key === "Escape") {
+                      setShowTopDropdown(false);
+                    }
+                  }}
+                  className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 font-medium"
                 />
+                {searchAdmId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchAdmId("");
+                      setShowTopDropdown(true);
+                    }}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {/* Live Admitted Patients Dropdown */}
+                {showTopDropdown && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-xl border border-slate-200 shadow-xl z-50 max-h-80 overflow-y-auto">
+                    <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-semibold text-slate-600 sticky top-0">
+                      <span className="flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-sky-600" />
+                        All Admitted Patients ({searchResults.length})
+                      </span>
+                      {searchingList && <span className="text-sky-600">Searching...</span>}
+                    </div>
+                    {searchResults.length === 0 ? (
+                      <div className="p-4 text-center text-xs text-slate-500">
+                        No admitted patients match &ldquo;{searchAdmId}&rdquo;. Click{" "}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowTopDropdown(false);
+                            setNewAdmissionForm((prev) => ({
+                              ...prev,
+                              admissionId: searchAdmId.trim(),
+                            }));
+                            setShowAdmitModal(true);
+                          }}
+                          className="text-sky-600 font-semibold hover:underline"
+                        >
+                          + Admit New Patient
+                        </button>{" "}
+                        to register &amp; admit.
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-slate-100">
+                        {searchResults.map((pat) => {
+                          const hasDc = Boolean(pat.HAS_DISCHARGE);
+                          return (
+                            <li key={pat.ADMISSION_NO}>
+                              <button
+                                type="button"
+                                onClick={() => handleSearchFromOracle(pat.ADMISSION_NO)}
+                                className="w-full text-left px-3 py-2.5 hover:bg-sky-50 transition-colors flex items-start justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono font-bold text-xs text-sky-900">
+                                      {pat.ADMISSION_NO}
+                                    </span>
+                                    {pat.REG_NO && (
+                                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                        {pat.REG_NO}
+                                      </span>
+                                    )}
+                                    <span className="font-semibold text-xs text-slate-900 truncate">
+                                      {pat.PATIENT_NAME}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                                    {pat.MOTHER_NAME && <span>Mother: {pat.MOTHER_NAME}</span>}
+                                    {pat.BED_NO && <span>Bed: {pat.BED_NO}</span>}
+                                    {pat.ADMISSION_DATE && <span>Adm: {pat.ADMISSION_DATE}</span>}
+                                    {pat.PAT_MOBILE && <span>Tel: {pat.PAT_MOBILE}</span>}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    hasDc
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-amber-50 text-amber-700 border-amber-200"
+                                  }`}
+                                >
+                                  {hasDc ? "Discharged" : "Admitted"}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
               </div>
+
               <button
                 type="button"
                 onClick={() => handleSearchFromOracle()}
                 disabled={loading}
                 className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all shrink-0"
               >
-                Fetch Admission
+                {loading ? "Loading..." : "Auto-Fill"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowAdmitModal(true)}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold shadow-sm transition-all shrink-0"
+                title="Register & Admit a new patient into OP_REGISTRATION and IP_ADMISSION"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Admit Patient</span>
               </button>
             </div>
 
-            {/* Quick Selectors for Test Admissions with different birth ages */}
+            {/* Dynamic Quick Selectors for All Admitted Patients from Database */}
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-500 font-semibold">Quick Test Patients:</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchAdmId("NICU-2026-081");
-                  handleSearchFromOracle("NICU-2026-081");
-                }}
-                className="px-2.5 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-100 font-mono text-[11px] font-semibold"
-                title="16 Days Old - Preterm VLBW"
-              >
-                NICU-2026-081 (16d • Preterm)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchAdmId("NICU-2026-082");
-                  handleSearchFromOracle("NICU-2026-082");
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 font-mono text-[11px] font-semibold"
-                title="5 Days Old - BCG Vaccine criteria"
-              >
-                NICU-2026-082 (5d • BCG Criteria)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchAdmId("NICU-2026-083");
-                  handleSearchFromOracle("NICU-2026-083");
-                }}
-                className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 font-mono text-[11px] font-semibold"
-                title="6 Weeks Old - EPI Vaccine & Neuro assessment criteria"
-              >
-                NICU-2026-083 (6wk • EPI Criteria)
-              </button>
+              <span className="text-slate-500 font-semibold flex items-center gap-1">
+                <Users className="w-3.5 h-3.5 text-sky-600" />
+                Admitted ({admittedPatients.length}):
+              </span>
+              {admittedPatients.slice(0, 5).map((pat) => {
+                const isActive =
+                  formData.admissionId.trim().toUpperCase() ===
+                  pat.ADMISSION_NO.trim().toUpperCase();
+                const hasDc = Boolean(pat.HAS_DISCHARGE);
+                return (
+                  <button
+                    key={pat.ADMISSION_NO}
+                    type="button"
+                    onClick={() => handleSearchFromOracle(pat.ADMISSION_NO)}
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] font-semibold transition-all flex items-center gap-1.5 ${
+                      isActive
+                        ? "bg-sky-600 text-white border-sky-700 shadow-sm"
+                        : hasDc
+                        ? "bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100"
+                        : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                    }`}
+                    title={`${pat.PATIENT_NAME}${pat.BED_NO ? ` • ${pat.BED_NO}` : ""}${
+                      hasDc ? " (Existing Discharge)" : " (Admitted — Click to Auto-Fill)"
+                    }`}
+                  >
+                    <span>{pat.ADMISSION_NO}</span>
+                    <span
+                      className={`text-[9px] px-1 py-0.2 rounded ${
+                        isActive
+                          ? "bg-white/20 text-white"
+                          : hasDc
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-200/80 text-amber-900"
+                      }`}
+                    >
+                      {hasDc ? "DC" : "ADM"}
+                    </span>
+                  </button>
+                );
+              })}
+              {admittedPatients.length > 5 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchAdmId("");
+                    setShowTopDropdown(true);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 hover:bg-slate-200 text-[11px] font-semibold"
+                >
+                  +{admittedPatients.length - 5} more...
+                </button>
+              )}
             </div>
           </div>
 
@@ -692,18 +1025,114 @@ export default function DischargeDashboard() {
 
               <div className="p-6">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-700 mb-1">
-                      Admission No (IP_ADMISSION) *
+                  <div ref={admFieldRef} className="relative">
+                    <label className="flex items-center justify-between font-semibold text-slate-700 mb-1">
+                      <span>Admission No (IP_ADMISSION) *</span>
+                      <span
+                        className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                          formData.hasDischargeRecord === false
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
+                      >
+                        {formData.hasDischargeRecord === false
+                          ? "Admitted • Auto-Filled"
+                          : "Auto-Fill Active"}
+                      </span>
                     </label>
-                    <input
-                      type="text"
-                      name="admissionId"
-                      value={formData.admissionId}
-                      onChange={handleInputChange}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono font-bold text-slate-900 bg-slate-50"
-                      required
-                    />
+                    <div className="relative">
+                      <input
+                        type="text"
+                        name="admissionId"
+                        value={formData.admissionId}
+                        onFocus={() => setShowAdmFieldDropdown(true)}
+                        onChange={(e) => {
+                          handleInputChange(e);
+                          setShowAdmFieldDropdown(true);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleSearchFromOracle(formData.admissionId);
+                          } else if (e.key === "Escape") {
+                            setShowAdmFieldDropdown(false);
+                          }
+                        }}
+                        onBlur={() => {
+                          const typed = formData.admissionId.trim();
+                          if (
+                            typed &&
+                            typed.toUpperCase() !== lastLoadedAdmNo.trim().toUpperCase()
+                          ) {
+                            const exactMatch = admittedPatients.find(
+                              (p) =>
+                                p.ADMISSION_NO.trim().toUpperCase() === typed.toUpperCase() ||
+                                (p.REG_NO && p.REG_NO.trim().toUpperCase() === typed.toUpperCase())
+                            );
+                            if (exactMatch) {
+                              handleSearchFromOracle(exactMatch.ADMISSION_NO, true);
+                            }
+                          }
+                        }}
+                        placeholder="Type or pick Admission No..."
+                        className="w-full pl-3 pr-9 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-sky-500 font-mono font-bold text-slate-900 bg-slate-50"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleSearchFromOracle(formData.admissionId)}
+                        disabled={loading}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg text-sky-700 hover:bg-sky-100 transition-colors"
+                        title="Load & auto-fill Registration + Admission data for this Admission No"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {/* Inline Admission No Auto-Fill Dropdown */}
+                    {showAdmFieldDropdown && inlineAdmSuggestions.length > 0 && (
+                      <div className="absolute left-0 right-0 top-full mt-1 bg-white rounded-xl border border-slate-200 shadow-xl z-40 max-h-64 overflow-y-auto">
+                        <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                          Select Admitted Patient to Auto-Fill
+                        </div>
+                        <ul className="divide-y divide-slate-100">
+                          {inlineAdmSuggestions.map((pat) => (
+                            <li key={pat.ADMISSION_NO}>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  handleSearchFromOracle(pat.ADMISSION_NO);
+                                }}
+                                className="w-full text-left px-2.5 py-2 hover:bg-sky-50 transition-colors"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-mono font-bold text-[11px] text-sky-900">
+                                    {pat.ADMISSION_NO}
+                                  </span>
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${
+                                      pat.HAS_DISCHARGE
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-amber-50 text-amber-700"
+                                    }`}
+                                  >
+                                    {pat.HAS_DISCHARGE ? "Discharged" : "Admitted"}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-semibold text-slate-800 truncate">
+                                  {pat.PATIENT_NAME}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {pat.REG_NO || "No Reg"} • {pat.BED_NO || "No Bed"} •{" "}
+                                  {pat.ADMISSION_DATE || ""}
+                                </div>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -1708,6 +2137,270 @@ export default function DischargeDashboard() {
           </div>
         )}
       </main>
+
+      {/* Register & Admit New Patient Modal */}
+      {showAdmitModal && (
+        <div className="no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full overflow-hidden">
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-600 px-6 py-4 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <UserPlus className="w-5 h-5" />
+                <div>
+                  <h3 className="text-sm font-bold">Register &amp; Admit New Inpatient</h3>
+                  <p className="text-[11px] text-emerald-100">
+                    Saves into OP_REGISTRATION, IP_ADMISSION &amp; IP_BED — immediately searchable for auto-fill
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdmitModal(false)}
+                className="p-1 rounded-lg hover:bg-white/20 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRegisterAndAdmit} className="p-6 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Admission No (IP_ADMISSION) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. IP-2026-101"
+                    value={newAdmissionForm.admissionId}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, admissionId: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Registration No (OP_REGISTRATION)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Auto-generated if empty"
+                    value={newAdmissionForm.regNo}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, regNo: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Patient Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Baby of Ayesha"
+                    value={newAdmissionForm.patientName}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, patientName: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Mother&apos;s Name (MNAME)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Mother's Name"
+                    value={newAdmissionForm.motherName}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, motherName: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Father&apos;s Name (FNAME)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Father's Name"
+                    value={newAdmissionForm.fatherName}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, fatherName: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Date of Birth (DOB)
+                  </label>
+                  <input
+                    type="date"
+                    value={newAdmissionForm.dob}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, dob: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Age / Gestation
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 4 Days / 25 Years"
+                    value={newAdmissionForm.age}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, age: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Gender</label>
+                  <select
+                    value={newAdmissionForm.gender}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({
+                        ...p,
+                        gender: e.target.value as "Male" | "Female" | "Other",
+                      }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 bg-white"
+                  >
+                    <option value="Male">Male (M)</option>
+                    <option value="Female">Female (F)</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Blood Group</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. O+"
+                    value={newAdmissionForm.bloodGroup}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, bloodGroup: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Birth / Admission Weight (kg)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. 2.6 kg"
+                    value={newAdmissionForm.birthWeight}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, birthWeight: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Bed / Cabin No (IP_BED)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. BED-NICU-04"
+                    value={newAdmissionForm.bedNo}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, bedNo: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Admission Date
+                  </label>
+                  <input
+                    type="date"
+                    value={newAdmissionForm.admissionDate}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, admissionDate: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Ward / Unit
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. NICU / PICU / Medicine"
+                    value={newAdmissionForm.wardName}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, wardName: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Attending Consultant
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Doctor Name"
+                    value={newAdmissionForm.consultantName}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, consultantName: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    Guardian Mobile / Phone
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. +8801711-000000"
+                    value={newAdmissionForm.emergencyContact}
+                    onChange={(e) =>
+                      setNewAdmissionForm((p) => ({ ...p, emergencyContact: e.target.value }))
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAdmitModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={admitting}
+                  className="flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm disabled:opacity-50"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{admitting ? "Registering..." : "Register, Admit & Auto-Fill"}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

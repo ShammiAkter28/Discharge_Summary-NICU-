@@ -72,8 +72,31 @@ export interface DischargeSummary {
   advices?: NicuAdviceItem[];
   
   // Metadata
+  hasDischargeRecord?: boolean;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface AdmittedPatientListItem {
+  ADMISSION_NO: string;
+  REG_NO: string;
+  PATIENT_NAME: string;
+  MOTHER_NAME?: string;
+  FATHER_NAME?: string;
+  PAT_AGE?: string;
+  DOB?: string;
+  GENDER?: string;
+  BLOOD_GROUP?: string;
+  BIRTH_WEIGHT?: string | number | null;
+  DIAGNOSIS?: string;
+  BED_NO?: string;
+  BED_NAME?: string;
+  WARD_NO?: string;
+  ADMISSION_DATE?: string;
+  DISCHARGE_DATE?: string | null;
+  PRIMARY_DOCTOR?: string;
+  PAT_MOBILE?: string;
+  HAS_DISCHARGE?: boolean;
 }
 
 export interface ApiResponse<T = any> {
