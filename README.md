@@ -1,6 +1,13 @@
 # Inpatient EMR • NICU / PICU Discharge Summary Module
 
-A beginner-friendly, production-ready Electronic Medical Record (EMR) Discharge Summary application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, and connected to an **Oracle Database 12c** via the modern, pure-JavaScript `oracledb` Thin Mode connection pool.
+A production-ready Electronic Medical Record (EMR) Discharge Summary application built with **Next.js 14 (App Router)**, **TypeScript**, **Tailwind CSS**, and connected to **Neon Serverless PostgreSQL** (with automatic fallback support for **Oracle Database 12c** and offline JSON mode).
+
+## 🌐 Live Cloud App (Run Anywhere — No `localhost` Required)
+
+- **Live App:** [https://discharge-summary-nicu.vercel.app](https://discharge-summary-nicu.vercel.app)
+- **Login Page:** [https://discharge-summary-nicu.vercel.app/login](https://discharge-summary-nicu.vercel.app/login)
+- **Discharge Dashboard:** [https://discharge-summary-nicu.vercel.app/discharge](https://discharge-summary-nicu.vercel.app/discharge)
+- **Database Health Check:** [https://discharge-summary-nicu.vercel.app/api/discharge?action=health](https://discharge-summary-nicu.vercel.app/api/discharge?action=health)
 
 ---
 
@@ -12,7 +19,7 @@ The system includes a secure authentication module connected to the Oracle `USER
 - **Username:** `admin`
 - **Password:** `admin`
 
-- **Login Page:** [http://localhost:3000/login](http://localhost:3000/login) (Features a 1-click **"Use First User (Admin)"** helper button).
+- **Live Login Page:** [https://discharge-summary-nicu.vercel.app/login](https://discharge-summary-nicu.vercel.app/login) (Local dev: [http://localhost:3000/login](http://localhost:3000/login))
 - **Route Protection:** Protected clinical routes like `/discharge` require authentication and will automatically redirect unauthenticated visits to `/login`.
 - **Sign Out:** Click the user badge (`👤 admin`) in the top right of the EMR dashboard to sign out.
 
